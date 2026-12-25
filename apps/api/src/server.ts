@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./lib/prisma.js";
+import { autoSubmitQueue, evaluationQueue } from "./lib/queues.js";
 import { redis } from "./lib/redis.js";
 
 async function start() {
@@ -9,6 +10,8 @@ async function start() {
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "Shutting down BuildGrid API...");
     await app.close();
+    await evaluationQueue.close();
+    await autoSubmitQueue.close();
     await prisma.$disconnect();
     redis.disconnect();
     process.exit(0);

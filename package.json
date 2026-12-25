@@ -11,11 +11,12 @@
     "infra:down": "docker compose down",
     "build:shared": "npm --workspace=@buildgrid/shared run build",
     "dev:api": "npm --workspace=@buildgrid/api run dev",
+    "dev:worker": "npm --workspace=@buildgrid/worker run dev",
     "dev:web": "npm --workspace=@buildgrid/web run dev",
     "db:generate": "npm --workspace=@buildgrid/api run db:generate",
     "db:migrate": "npm --workspace=@buildgrid/api run db:migrate",
     "seed:moviedb": "npm --workspace=@buildgrid/api run seed:repo -- moviedb",
-    "typecheck": "npm --workspace=@buildgrid/shared run typecheck && npm --workspace=@buildgrid/api run typecheck && npm --workspace=@buildgrid/web run typecheck"
+    "typecheck": "npm --workspace=@buildgrid/shared run typecheck && npm --workspace=@buildgrid/api run typecheck && npm --workspace=@buildgrid/worker run typecheck && npm --workspace=@buildgrid/web run typecheck"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

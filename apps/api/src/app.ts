@@ -8,6 +8,7 @@ import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
 import { assessmentsRoutes } from "./modules/assessments/assessments.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
+import { evaluationRoutes } from "./modules/evaluation/evaluation.routes.js";
 import { profileRoutes } from "./modules/profile/profile.routes.js";
 import { sessionsRoutes } from "./modules/sessions/sessions.routes.js";
 
@@ -92,6 +93,7 @@ export async function buildApp() {
   await app.register(profileRoutes);
   await app.register(assessmentsRoutes);
   await app.register(sessionsRoutes);
+  await app.register(evaluationRoutes);
 
   return app;
 }

@@ -6,6 +6,8 @@ import {
 } from "@buildgrid/shared";
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
+import { autoSubmitQueue } from "../../lib/queues.js";
+import { enqueueVisibleRun } from "../evaluation/evaluation.service.js";
 import {
   mergeWorkspaceFiles,
   readTemplateFiles,
@@ -115,6 +117,23 @@ export async function startOrResumeSession(userId: string, assessmentId: string)
         },
       },
     });
+  });
+
+  const jobId = `autosubmit-${created.id}`;
+  await autoSubmitQueue.add(
+    "auto-submit",
+    { sessionId: created.id },
+    {
+      jobId,
+      delay: assessment.repositoryVersion.durationSec * 1000,
+      removeOnComplete: 100,
+      removeOnFail: 100,
+    }
+  );
+
+  await prisma.assessmentSession.update({
+    where: { id: created.id },
+    data: { autoSubmitJobId: jobId },
   });
 
   return {
@@ -279,7 +298,12 @@ export async function execLocalTerminal(
   userId: string,
   sessionId: string,
   rawCommand: string
-): Promise<{ exitCode: number; output: string; triggerRun?: boolean }> {
+): Promise<{
+  exitCode: number;
+  output: string;
+  triggerRun?: boolean;
+  evaluationRunId?: string;
+}> {
   const session = await loadOwnedSession(userId, sessionId);
   const repo = session.assessment.repositoryVersion;
 
@@ -307,10 +331,12 @@ export async function execLocalTerminal(
   }
 
   if (cmd === "npm test" || cmd.startsWith("npm test ")) {
+    const queued = await enqueueVisibleRun(userId, sessionId);
     return {
       exitCode: 0,
       triggerRun: true,
-      output: "Use Run Tests (Docker evaluation worker connects in Milestone 3).",
+      evaluationRunId: queued.evaluationRunId,
+      output: `Queued isolated sandbox run (${queued.evaluationRunId.slice(0, 8)})...`,
     };
   }
 

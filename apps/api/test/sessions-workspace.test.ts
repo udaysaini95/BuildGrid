@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
+import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
 
@@ -15,6 +16,8 @@ test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt 
   t.after(async () => {
     await prisma.user.deleteMany({ where: { email: { in: [emailA, emailB] } } });
     await app.close();
+    await evaluationQueue.close();
+    await autoSubmitQueue.close();
     await prisma.$disconnect();
     redis.disconnect();
   });

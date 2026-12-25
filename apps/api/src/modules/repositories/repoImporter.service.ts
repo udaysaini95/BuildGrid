@@ -20,7 +20,8 @@ export async function seedLocalTemplate(
   const templateDir = `templates/${templateFolderName}`;
   const manifest = await loadTemplateManifest(templateDir);
   const publish = options.publish ?? true;
-  const baseImageRef = options.baseImageRef ?? `buildgrid-sandbox-${manifest.slug}:local`;
+  const baseImageRef =
+    options.baseImageRef ?? `buildgrid-sandbox-${templateFolderName}:local`;
   const commitSha = crypto
     .createHash("sha256")
     .update(JSON.stringify(manifest))

@@ -5,6 +5,8 @@ import {
   AlertCircle,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Code2,
   FileCode2,
@@ -25,6 +27,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { streamEvaluationRun } from "@/lib/sseClient";
 
 const CodeEditor = dynamic(
   () => import("@/components/ide/CodeEditor").then((m) => m.CodeEditor),
@@ -41,6 +44,13 @@ interface SessionFile {
   locked: boolean;
   isModified: boolean;
   isCustom: boolean;
+}
+
+interface LiveTestResult {
+  title: string;
+  status: "PASSED" | "FAILED" | "SKIPPED";
+  durationMs: number | null;
+  failureSummary: string | null;
 }
 
 interface SessionPayload {
@@ -65,11 +75,18 @@ interface SessionPayload {
   };
   revision: number;
   files: SessionFile[];
+  latestRun: {
+    id: string;
+    status: string;
+    passedCount: number;
+    totalCount: number;
+    testResults: LiveTestResult[];
+  } | null;
 }
 
 export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const router = useRouter();
-  const { user, isLoading: authLoading, apiFetch } = useAuth();
+  const { user, accessToken, isLoading: authLoading, apiFetch, refreshSession } = useAuth();
 
   const [data, setData] = useState<SessionPayload | null>(null);
   const [files, setFiles] = useState<SessionFile[]>([]);
@@ -79,6 +96,13 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const [dirtyMap, setDirtyMap] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<"saved" | "saving" | "conflict" | "error">("saved");
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+  const [isRunningTests, setIsRunningTests] = useState(false);
+  const [runPhase, setRunPhase] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, LiveTestResult>>({});
+  const [expandedTest, setExpandedTest] = useState<string | null>(null);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [newFileInput, setNewFileInput] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -86,19 +110,41 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyRef = useRef<Record<string, string>>({});
   const revisionRef = useRef<number>(1);
+  const tokenRef = useRef<string | null>(null);
+  const abortStreamRef = useRef<AbortController | null>(null);
+
   dirtyRef.current = dirtyMap;
   revisionRef.current = revision;
+  tokenRef.current = accessToken;
+
+  const applyLatestTestResults = useCallback((items: LiveTestResult[]) => {
+    const map: Record<string, LiveTestResult> = {};
+    for (const item of items) {
+      map[item.title] = item;
+    }
+    setTestResults(map);
+  }, []);
 
   const fetchSession = useCallback(async () => {
     try {
       const payload = await apiFetch<SessionPayload>(`/api/sessions/${sessionId}`);
+      if (payload.session.status !== "ACTIVE") {
+        router.replace(`/sessions/${sessionId}/result`);
+        return;
+      }
+
       setData(payload);
       setFiles(payload.files);
       setRevision(payload.revision);
       revisionRef.current = payload.revision;
       setSecondsLeft(payload.session.secondsRemaining);
+      setCooldownLeft(payload.session.cooldownRemainingSec);
       setSaveState("saved");
       setDirtyMap({});
+
+      if (payload.latestRun?.testResults) {
+        applyLatestTestResults(payload.latestRun.testResults);
+      }
 
       const firstUnlocked =
         payload.files.find((f) => !f.locked && f.path.endsWith(".js")) ?? payload.files[0];
@@ -109,7 +155,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load session workspace");
     }
-  }, [apiFetch, sessionId]);
+  }, [apiFetch, applyLatestTestResults, router, sessionId]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -124,9 +170,26 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
     if (!data) return;
     const id = setInterval(() => {
       setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+      setCooldownLeft((c) => (c > 0 ? c - 1 : 0));
     }, 1000);
     return () => clearInterval(id);
   }, [data]);
+
+  // Redirect cleanly to result view if countdown expires
+  useEffect(() => {
+    if (!data || secondsLeft > 0) return;
+    const timer = setTimeout(() => {
+      router.replace(`/sessions/${sessionId}/result`);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [data, secondsLeft, router, sessionId]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      abortStreamRef.current?.abort();
+    };
+  }, []);
 
   const flushChanges = useCallback(
     async (explicitUpserts?: Record<string, string>, deletes?: string[]) => {
@@ -173,11 +236,85 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
     }, 1500);
   }, [flushChanges]);
 
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, []);
+  const attachRunStream = useCallback(
+    async (runId: string) => {
+      abortStreamRef.current?.abort();
+      const ctrl = new AbortController();
+      abortStreamRef.current = ctrl;
+
+      setIsRunningTests(true);
+      setRunPhase("QUEUED");
+
+      try {
+        await streamEvaluationRun(
+          runId,
+          () => tokenRef.current,
+          refreshSession,
+          (ev) => {
+            if (ev.type === "status") {
+              setRunPhase(ev.status);
+            } else if (ev.type === "log") {
+              const trimmed = ev.chunk.replace(/\r?\n$/, "");
+              if (trimmed) terminalApiRef.current?.writeLine(trimmed);
+            } else if (ev.type === "done") {
+              setRunPhase(null);
+              setIsRunningTests(false);
+              applyLatestTestResults(ev.testResults);
+              const color = ev.passedCount === ev.totalCount ? "\x1b[32m" : "\x1b[33m";
+              terminalApiRef.current?.writeLine(
+                `${color}Evaluation finished (${ev.status}): ${ev.passedCount}/${ev.totalCount} passed\x1b[0m`
+              );
+            }
+          },
+          ctrl.signal
+        );
+      } catch (err) {
+        if (!ctrl.signal.aborted) {
+          setIsRunningTests(false);
+          setRunPhase(null);
+          terminalApiRef.current?.writeLine(
+            `\x1b[31mStream disconnected:\x1b[0m ${err instanceof Error ? err.message : "unknown error"}`
+          );
+        }
+      }
+    },
+    [applyLatestTestResults, refreshSession]
+  );
+
+  const handleRunTests = useCallback(async () => {
+    if (isRunningTests || cooldownLeft > 0 || !data) return;
+    try {
+      await flushChanges();
+      terminalApiRef.current?.writeLine("\x1b[33m$ npm test\x1b[0m");
+      const res = await apiFetch<{
+        evaluationRunId: string;
+        cooldownSec: number;
+      }>(`/api/sessions/${sessionId}/runs`, { method: "POST" });
+      setCooldownLeft(res.cooldownSec);
+      await attachRunStream(res.evaluationRunId);
+    } catch (err) {
+      setIsRunningTests(false);
+      terminalApiRef.current?.writeLine(
+        `\x1b[31mRun failed:\x1b[0m ${err instanceof Error ? err.message : "Could not start run"}`
+      );
+    }
+  }, [apiFetch, attachRunStream, cooldownLeft, data, flushChanges, isRunningTests, sessionId]);
+
+  const handleSubmitFinal = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await flushChanges();
+      await apiFetch(`/api/sessions/${sessionId}/submit`, { method: "POST" });
+      router.push(`/sessions/${sessionId}/result`);
+    } catch (err) {
+      setIsSubmitting(false);
+      setShowSubmitModal(false);
+      terminalApiRef.current?.writeLine(
+        `\x1b[31mSubmit failed:\x1b[0m ${err instanceof Error ? err.message : "Retry submit"}`
+      );
+    }
+  };
 
   const handleCodeChange = (nextContent: string) => {
     if (!activePath) return;
@@ -229,20 +366,26 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
       void (async () => {
         try {
           await flushChanges();
-          const res = await apiFetch<{ exitCode: number; output: string }>(
-            `/api/sessions/${sessionId}/terminal/exec`,
-            {
-              method: "POST",
-              body: JSON.stringify({ command: cmd }),
-            }
-          );
+          const res = await apiFetch<{
+            exitCode: number;
+            output: string;
+            triggerRun?: boolean;
+            evaluationRunId?: string;
+          }>(`/api/sessions/${sessionId}/terminal/exec`, {
+            method: "POST",
+            body: JSON.stringify({ command: cmd }),
+          });
           write(res.output);
+          if (res.triggerRun && res.evaluationRunId) {
+            setCooldownLeft(data?.session.runCooldownSec ?? 20);
+            void attachRunStream(res.evaluationRunId);
+          }
         } catch (err) {
           write(err instanceof Error ? err.message : "Terminal execution failed");
         }
       })();
     },
-    [apiFetch, flushChanges, sessionId]
+    [apiFetch, attachRunStream, data?.session.runCooldownSec, flushChanges, sessionId]
   );
 
   if (authLoading || (!data && !loadError)) {
@@ -277,6 +420,10 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
     data.session.status !== "ACTIVE" ||
     secondsLeft === 0 ||
     isPathLocked(activeFile.path, data.assessment.lockedPaths);
+
+  const passedCount = data.assessment.testCases.filter(
+    (tc) => testResults[tc.title]?.status === "PASSED"
+  ).length;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#07090B] text-zinc-100">
@@ -314,6 +461,21 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 : saveState === "error"
                   ? "Save Failed"
                   : `Saved (rev ${revision})`}
+          </span>
+          <span
+            className={`rounded-full border px-2.5 py-1 ${
+              isRunningTests
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                : cooldownLeft > 0
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                  : "border-[#18221D] bg-[#07090B] text-emerald-400"
+            }`}
+          >
+            {isRunningTests
+              ? `${runPhase ?? "RUNNING"}...`
+              : cooldownLeft > 0
+                ? `Cooldown ${cooldownLeft}s`
+                : "Run Ready"}
           </span>
           <span
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
@@ -459,14 +621,14 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
             />
           </div>
 
-          <div className="flex h-48 shrink-0 flex-col border-t border-[#18221D] bg-[#07090B]">
+          <div className="flex h-52 shrink-0 flex-col border-t border-[#18221D] bg-[#07090B]">
             <div className="flex items-center justify-between border-b border-[#18221D] bg-[#0D1114] px-3 py-1.5">
               <span className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 <Terminal className="h-3 w-3 text-emerald-400" />
                 Terminal
               </span>
               <span className="font-mono text-[11px] text-zinc-500">
-                ls / cat / pwd / help connected live · Docker test runner connects in M3
+                Isolated Docker + MongoDB sandbox runner
               </span>
             </div>
             <div className="min-h-0 flex-1">
@@ -524,45 +686,78 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Test Cases
               </span>
-              <span className="font-mono text-xs text-zinc-400">
-                0 / {data.assessment.testCases.length}
+              <span className="font-mono text-xs text-emerald-400">
+                {passedCount} / {data.assessment.testCases.length}
               </span>
             </div>
 
-            <div className="mb-3.5 max-h-44 space-y-1.5 overflow-y-auto">
-              {data.assessment.testCases.map((tc) => (
-                <div
-                  key={tc.id}
-                  title={tc.briefSummary}
-                  className="flex items-center gap-2 rounded-md border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs"
-                >
-                  <XCircle className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
-                  <span className="truncate text-zinc-300">{tc.title}</span>
-                </div>
-              ))}
+            <div className="mb-3.5 max-h-52 space-y-1.5 overflow-y-auto">
+              {data.assessment.testCases.map((tc) => {
+                const res = testResults[tc.title];
+                const isOpen = expandedTest === tc.id;
+                const passed = res?.status === "PASSED";
+                const failed = res?.status === "FAILED";
+
+                return (
+                  <div
+                    key={tc.id}
+                    className="rounded-md border border-[#18221D] bg-[#07090B] text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedTest(isOpen ? null : tc.id)}
+                      className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {passed ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        ) : failed ? (
+                          <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        ) : (
+                          <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-zinc-700" />
+                        )}
+                        <span className="truncate text-zinc-300">{tc.title}</span>
+                      </span>
+                      {res?.failureSummary &&
+                        (isOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        ))}
+                    </button>
+                    {isOpen && res?.failureSummary && (
+                      <pre className="max-h-28 overflow-auto border-t border-[#18221D] px-2.5 py-2 font-mono text-[10.5px] text-rose-300">
+                        {res.failureSummary}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  terminalApiRef.current?.writeLine(
-                    "\x1b[33mDocker + MongoDB sandbox worker connects in Milestone 3.\x1b[0m"
-                  )
-                }
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-orange-400"
+                disabled={isRunningTests || cooldownLeft > 0}
+                onClick={() => void handleRunTests()}
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Play className="h-3.5 w-3.5" />
-                Run Tests
+                {isRunningTests ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                {isRunningTests
+                  ? "Running..."
+                  : cooldownLeft > 0
+                    ? `Wait ${cooldownLeft}s`
+                    : "Run Tests"}
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  terminalApiRef.current?.writeLine(
-                    "\x1b[32mFinal scoring & 40m auto-submit connect in Milestone 3.\x1b[0m"
-                  )
-                }
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                disabled={isSubmitting}
+                onClick={() => setShowSubmitModal(true)}
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Submit
@@ -571,6 +766,37 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
           </div>
         </aside>
       </div>
+
+      {showSubmitModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-[#18221D] bg-[#0D1114] p-6 shadow-2xl">
+            <h2 className="text-lg font-semibold text-zinc-100">Submit final attempt?</h2>
+            <p className="mt-2 text-sm text-zinc-400">
+              Your workspace will lock immediately and all {data.assessment.testCases.length} public
+              test cases will be graded inside an isolated Docker + MongoDB sandbox.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowSubmitModal(false)}
+                className="rounded-lg border border-[#18221D] bg-[#07090B] px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-[#12181D]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void handleSubmitFinal()}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Confirm Submit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
