@@ -11,7 +11,8 @@
     "test": "tsx --test test/*.test.ts",
     "db:generate": "node scripts/run-prisma.mjs generate",
     "db:migrate": "node scripts/run-prisma.mjs migrate dev",
-    "db:push": "node scripts/run-prisma.mjs db push"
+    "db:push": "node scripts/run-prisma.mjs db push",
+    "seed:repo": "tsx scripts/seed-repo.ts"
   },
   "dependencies": {
     "@buildgrid/shared": "*",
