@@ -1,0 +1,21 @@
+{
+  "name": "buildgrid",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "build:shared": "npm --workspace=@buildgrid/shared run build",
+    "dev:api": "npm --workspace=@buildgrid/api run dev",
+    "db:generate": "npm --workspace=@buildgrid/api run db:generate",
+    "db:migrate": "npm --workspace=@buildgrid/api run db:migrate",
+    "typecheck": "npm --workspace=@buildgrid/shared run typecheck && npm --workspace=@buildgrid/api run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
