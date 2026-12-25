@@ -1,9 +1,14 @@
-import Fastify from "fastify";
-import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import Fastify from "fastify";
+import { ZodError } from "zod";
 import { env } from "./config/env.js";
+import { AppError } from "./lib/errors.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
+import { assessmentsRoutes } from "./modules/assessments/assessments.routes.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { profileRoutes } from "./modules/profile/profile.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -18,6 +23,36 @@ export async function buildApp() {
   });
 
   await app.register(cookie);
+
+  app.setErrorHandler((err, _request, reply) => {
+    if (err instanceof AppError) {
+      return reply.status(err.statusCode).send({
+        error: {
+          code: err.code,
+          message: err.message,
+          details: err.details,
+        },
+      });
+    }
+
+    if (err instanceof ZodError) {
+      return reply.status(400).send({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed",
+          details: err.flatten(),
+        },
+      });
+    }
+
+    app.log.error(err, "Unhandled API error");
+    return reply.status(500).send({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error",
+      },
+    });
+  });
 
   app.get("/health", async () => {
     return { status: "ok", service: "buildgrid-api", timestamp: new Date().toISOString() };
@@ -51,6 +86,10 @@ export async function buildApp() {
       return reply.status(503).send({ status: "unavailable" });
     }
   });
+
+  await app.register(authRoutes);
+  await app.register(profileRoutes);
+  await app.register(assessmentsRoutes);
 
   return app;
 }
