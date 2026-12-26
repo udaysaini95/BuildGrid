@@ -29,9 +29,11 @@ RUN node -e "import('mongodb-memory-server').then(async ({ MongoBinary }) => { \
 
 ENV MONGOMS_SYSTEM_BINARY=/opt/mongodb-binaries/mongod
 
-# Copy trusted repository files & harness runner
+# Copy trusted repository files & harness runners
 COPY templates/moviedb /template/moviedb
 COPY docker/sandbox/run-eval.mjs /opt/buildgrid/run-eval.mjs
+COPY docker/sandbox/preview-app.mjs /opt/buildgrid/preview-app.mjs
+COPY docker/sandbox/preview-supervisor.mjs /opt/buildgrid/preview-supervisor.mjs
 
 RUN chmod -R a+rX /template/moviedb /opt/buildgrid /opt/mongodb-binaries
 

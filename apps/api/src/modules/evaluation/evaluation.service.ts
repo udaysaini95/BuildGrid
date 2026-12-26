@@ -4,6 +4,7 @@ import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { autoSubmitQueue, evaluationQueue } from "../../lib/queues.js";
 import { redis } from "../../lib/redis.js";
+import { defaultPreviewOrchestrator } from "../preview/previewManager.js";
 import {
   mergeWorkspaceFiles,
   readTemplateFiles,
@@ -190,6 +191,9 @@ export async function submitSessionFinal(userId: string, sessionId: string) {
   if (transitioned.count === 0) {
     throw new AppError(409, "SUBMIT_CONFLICT", "Session submission already in progress");
   }
+
+  // Sleep any active preview container on submission
+  void defaultPreviewOrchestrator.sleepPreview(sessionId).catch(() => {});
 
   // Cancel scheduled auto-submit delayed job cleanly if still pending
   if (session.autoSubmitJobId) {

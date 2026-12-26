@@ -117,7 +117,7 @@ export async function runInSandboxContainer(req: DockerRunRequest): Promise<Dock
     "--tmpfs",
     "/work:rw,exec,nosuid,nodev,size=256m,uid=1000,gid=1000",
     "--tmpfs",
-    "/tmp:rw,noexec,nosuid,size=128m,uid=1000,gid=1000",
+    "/tmp:rw,noexec,nosuid,size=256m,uid=1000,gid=1000",
     req.baseImageRef,
     "node",
     "/opt/buildgrid/run-eval.mjs",

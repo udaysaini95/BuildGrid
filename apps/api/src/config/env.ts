@@ -29,6 +29,10 @@ const EnvSchema = z.object({
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   GEMINI_EMBEDDING_DIMS: z.coerce.number().int().default(768),
   ADMIN_EMAILS: z.string().optional().default(""),
+  PREVIEW_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  PREVIEW_PUBLIC_URL: z.string().url().default("http://127.0.0.1:4100"),
+  PREVIEW_IDLE_TIMEOUT_SEC: z.coerce.number().int().min(1).max(3600).default(600),
+  PREVIEW_MAX_CONCURRENT_GLOBAL: z.coerce.number().int().min(1).max(50).default(5),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

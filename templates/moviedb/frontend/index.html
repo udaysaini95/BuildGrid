@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MovieDB — Live Candidate Preview</title>
+    <style>
+      :root {
+        --bg: #080b0e;
+        --panel: #10151b;
+        --panel-alt: #0c1015;
+        --border: #1e2936;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #f59e0b;
+        --emerald: #10b981;
+        --rose: #f43f5e;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 20px;
+        background: rgba(12, 16, 21, 0.94);
+        border-bottom: 1px solid var(--border);
+        backdrop-filter: blur(8px);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        font-size: 14px;
+      }
+      .search-bar {
+        display: flex;
+        flex: 1;
+        max-width: 480px;
+        gap: 8px;
+      }
+      input, select, textarea {
+        background: #07090b;
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+        outline: none;
+      }
+      input:focus, textarea:focus { border-color: var(--emerald); }
+      .search-bar input { flex: 1; }
+      button {
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: 120ms ease;
+      }
+      .btn-primary { background: var(--emerald); color: #052e1b; }
+      .btn-primary:hover { filter: brightness(1.08); }
+      .btn-amber { background: var(--accent); color: #1c1002; }
+      .btn-ghost {
+        background: var(--panel);
+        border-color: var(--border);
+        color: var(--text);
+      }
+      .btn-ghost:hover { border-color: #334155; }
+      .layout {
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        min-height: calc(100vh - 61px);
+      }
+      @media (max-width: 720px) {
+        .layout { grid-template-columns: 1fr; }
+      }
+      aside {
+        border-right: 1px solid var(--border);
+        background: var(--panel-alt);
+        padding: 16px;
+      }
+      .filter-group { margin-bottom: 18px; }
+      .filter-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin-bottom: 8px;
+        display: block;
+      }
+      .genre-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .genre-chip {
+        padding: 4px 9px;
+        font-size: 11px;
+        border-radius: 999px;
+        background: #07090b;
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .genre-chip.active {
+        background: rgba(245, 158, 11, 0.16);
+        border-color: rgba(245, 158, 11, 0.5);
+        color: #fcd34d;
+      }
+      main { padding: 20px; }
+      .status-banner {
+        margin-bottom: 16px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 12px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+      }
+      .status-banner.err {
+        border-color: rgba(244, 63, 94, 0.4);
+        background: rgba(244, 63, 94, 0.1);
+        color: #fda4af;
+      }
+      .status-banner.ok {
+        border-color: rgba(16, 185, 129, 0.4);
+        background: rgba(16, 185, 129, 0.1);
+        color: #6ee7b7;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .poster {
+        height: 118px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background: linear-gradient(135deg, #172554 0%, #0f172a 55%, #14532d 100%);
+      }
+      .card-body { padding: 14px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+      .card-title { font-size: 15px; font-weight: 700; margin: 0; }
+      .meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+      .pills { display: flex; flex-wrap: wrap; gap: 4px; }
+      .pill {
+        font-size: 10px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: #07090b;
+        border: 1px solid var(--border);
+        color: #cbd5e1;
+      }
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.72);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        z-index: 40;
+      }
+      .modal-backdrop.open { display: flex; }
+      .modal {
+        width: 100%;
+        max-width: 460px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px;
+        max-height: 88vh;
+        overflow-y: auto;
+      }
+      .form-stack { display: flex; flex-direction: column; gap: 10px; }
+      .review-item {
+        border: 1px solid var(--border);
+        background: #07090b;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span>MOVIEDB</span>
+      </div>
+      <form id="search-form" class="search-bar">
+        <input id="q-input" type="text" placeholder="Search titles or cast (e.g. lantern, maya)..." />
+        <button type="submit" class="btn-amber">Search</button>
+      </form>
+      <div style="display:flex;gap:8px;">
+        <button id="show-all-btn" type="button" class="btn-ghost">All Films</button>
+        <button id="open-add-btn" type="button" class="btn-primary">+ Add Movie</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <strong style="font-size:13px;">Search Filters</strong>
+          <button id="clear-filters-btn" type="button" class="btn-ghost" style="padding:4px 8px;font-size:11px;">Clear</button>
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label">Genre</span>
+          <div id="genre-chips" class="genre-list"></div>
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label">Release Year Range</span>
+          <div style="display:flex;gap:6px;">
+            <input id="min-year" type="number" placeholder="Min" style="width:100%;" />
+            <input id="max-year" type="number" placeholder="Max" style="width:100%;" />
+          </div>
+        </div>
+
+        <button id="apply-filters-btn" type="button" class="btn-primary" style="width:100%;">
+          Apply Search & Filters
+        </button>
+      </aside>
+
+      <main>
+        <div id="feedback-box" class="status-banner" style="display:none;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Catalog Results</h2>
+            <p id="results-meta" style="margin:3px 0 0;font-size:12px;color:var(--muted);">Loading movies...</p>
+          </div>
+        </div>
+        <div id="movie-grid" class="grid"></div>
+      </main>
+    </div>
+
+    <div id="add-modal" class="modal-backdrop">
+      <div class="modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h3 style="margin:0;font-size:15px;">Add New Movie</h3>
+          <button id="close-add-btn" type="button" class="btn-ghost">Close</button>
+        </div>
+        <form id="add-movie-form" class="form-stack">
+          <input name="title" placeholder="Title (required)" />
+          <input name="cast" placeholder="Cast (comma separated, e.g. Maya Lin, Jon Doe)" />
+          <input name="genres" placeholder="Genres (comma separated, e.g. Sci-Fi, Drama)" />
+          <div style="display:flex;gap:8px;">
+            <input name="releaseYear" placeholder="Release Year (e.g. 2024)" style="flex:1;" />
+            <input name="rating" type="number" step="0.1" min="0" max="10" placeholder="Rating (0-10)" style="flex:1;" />
+          </div>
+          <div id="add-error" class="status-banner err" style="display:none;margin:0;"></div>
+          <button type="submit" class="btn-primary">Create Movie</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="reviews-modal" class="modal-backdrop">
+      <div class="modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 id="reviews-title" style="margin:0;font-size:15px;">Reviews</h3>
+          <button id="close-reviews-btn" type="button" class="btn-ghost">Close</button>
+        </div>
+        <div id="reviews-list" class="form-stack" style="margin-bottom:14px;"></div>
+        <form id="add-review-form" class="form-stack">
+          <input name="reviewerName" required placeholder="Reviewer name (duplicate blocked)" />
+          <input name="rating" type="number" min="1" max="10" value="9" required />
+          <textarea name="comment" rows="2" placeholder="Comment"></textarea>
+          <div id="review-error" class="status-banner err" style="display:none;margin:0;"></div>
+          <button type="submit" class="btn-amber">Submit Review</button>
+        </form>
+      </div>
+    </div>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

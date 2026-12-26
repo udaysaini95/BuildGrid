@@ -10,12 +10,18 @@
   "aiMessageQuota": 20,
   "lockedPaths": [
     "test/**",
+    "frontend/**",
     "package.json",
     "package-lock.json",
     "buildgrid.json"
   ],
   "creatableRoots": ["backend/**"],
   "testCommand": "npm test",
+  "previewConfig": {
+    "startCommand": "node /opt/buildgrid/preview-supervisor.mjs",
+    "internalPort": 3500,
+    "initialRoute": "/"
+  },
   "testCases": [
     {
       "id": "list-movies",

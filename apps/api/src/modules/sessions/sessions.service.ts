@@ -8,6 +8,7 @@ import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { autoSubmitQueue } from "../../lib/queues.js";
 import { enqueueVisibleRun } from "../evaluation/evaluation.service.js";
+import { defaultPreviewOrchestrator } from "../preview/previewManager.js";
 import {
   mergeWorkspaceFiles,
   readTemplateFiles,
@@ -195,6 +196,7 @@ export async function getSessionWorkspace(userId: string, sessionId: string) {
       stackTags: repo.stackTags,
       lockedPaths: repo.lockedPaths,
       creatableRoots: repo.creatableRoots,
+      hasPreviewSupport: Boolean(repo.previewConfig),
       testCases: session.assessment.testCases,
     },
     revision: overlay.revision,
@@ -288,9 +290,18 @@ export async function patchSessionWorkspace(
     input.expectedRevision
   );
 
+  const syncedToPreview = await defaultPreviewOrchestrator.syncIfAwake({
+    sessionId,
+    modifiedFiles: saved.modifiedFiles,
+    deletedFiles: saved.deletedFiles,
+    lockedPaths: repo.lockedPaths,
+    revision: saved.revision,
+  });
+
   return {
     revision: saved.revision,
     savedAt: new Date().toISOString(),
+    syncedToPreview,
   };
 }
 
