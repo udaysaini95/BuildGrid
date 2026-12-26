@@ -16,6 +16,7 @@
     "db:generate": "npm --workspace=@buildgrid/api run db:generate",
     "db:migrate": "npm --workspace=@buildgrid/api run db:migrate",
     "seed:moviedb": "npm --workspace=@buildgrid/api run seed:repo -- moviedb",
+    "make:admin": "npm --workspace=@buildgrid/api run make:admin",
     "typecheck": "npm --workspace=@buildgrid/shared run typecheck && npm --workspace=@buildgrid/api run typecheck && npm --workspace=@buildgrid/worker run typecheck && npm --workspace=@buildgrid/web run typecheck"
   },
   "devDependencies": {

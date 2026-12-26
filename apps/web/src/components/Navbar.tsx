@@ -1,6 +1,6 @@
 "use client";
 
-import { Code2, LayoutGrid, LogOut, Terminal, User } from "lucide-react";
+import { Code2, LayoutGrid, LogOut, ShieldCheck, Terminal, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -50,6 +50,19 @@ export function Navbar() {
               <Terminal className="h-3.5 w-3.5" />
               IDE Shell
             </Link>
+            {user?.role === "ADMIN" ? (
+              <Link
+                href="/admin"
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${
+                  pathname?.startsWith("/admin")
+                    ? "bg-emerald-500/10 text-emerald-400"
+                    : "text-zinc-400 hover:bg-[#12181D] hover:text-zinc-100"
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Admin
+              </Link>
+            ) : null}
           </nav>
         </div>
 

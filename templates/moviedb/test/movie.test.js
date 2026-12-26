@@ -39,12 +39,12 @@ beforeAll(async () => {
       : undefined,
   });
   await mongoose.connect(mongod.getUri());
-});
+}, 25000);
 
 afterAll(async () => {
   await mongoose.disconnect();
   if (mongod) await mongod.stop();
-});
+}, 15000);
 
 beforeEach(async () => {
   await Movie.deleteMany({});

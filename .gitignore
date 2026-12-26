@@ -6,4 +6,5 @@ dist/
 .env.*.local
 *.log
 coverage/
+storage/
 .DS_Store

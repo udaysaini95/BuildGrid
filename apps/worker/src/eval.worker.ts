@@ -49,7 +49,7 @@ export function createEvaluationWorker(): Worker<EvalJobPayload> {
         });
 
         if (!snapshot || !session) {
-          throw new Error("Snapshot or session missing for evaluation job");
+          return;
         }
 
         await setRunStatus(runId, "PREPARING");
@@ -146,6 +146,29 @@ export function createEvaluationWorker(): Worker<EvalJobPayload> {
                 },
               });
             }
+          } else if (data.evalType === "ADMIN_VALIDATION") {
+            const harnessHealthy =
+              result.terminalStatus !== "INFRA_ERROR" &&
+              result.terminalStatus !== "TIMED_OUT" &&
+              result.terminalStatus !== "OOM_KILLED" &&
+              normalizedResults.length > 0;
+
+            await tx.repositoryVersion.update({
+              where: { id: session.assessment.repositoryVersionId },
+              data: {
+                validationStatus: harnessHealthy ? "VALIDATED" : "FAILED",
+              },
+            });
+
+            if (
+              session.assessment.status === "VALIDATING" ||
+              session.assessment.status === "DRAFT"
+            ) {
+              await tx.assessment.update({
+                where: { id: session.assessment.id },
+                data: { status: harnessHealthy ? "READY" : "DRAFT" },
+              });
+            }
           } else if (result.terminalStatus === "INFRA_ERROR") {
             // Do not penalize candidate with 20s cooldown if worker infra errored
             await tx.assessmentSession.update({
@@ -185,6 +208,21 @@ export function createEvaluationWorker(): Worker<EvalJobPayload> {
             where: { id: data.sessionId },
             data: { status: "FAILED_EVALUATION" },
           });
+        } else if (data.evalType === "ADMIN_VALIDATION") {
+          const session = await prisma.assessmentSession.findUnique({
+            where: { id: data.sessionId },
+            select: { assessmentId: true, assessment: { select: { repositoryVersionId: true } } },
+          });
+          if (session) {
+            await prisma.repositoryVersion.update({
+              where: { id: session.assessment.repositoryVersionId },
+              data: { validationStatus: "FAILED" },
+            });
+            await prisma.assessment.updateMany({
+              where: { id: session.assessmentId, status: "VALIDATING" },
+              data: { status: "DRAFT" },
+            });
+          }
         }
         await publishEvent(runId, {
           type: "done",

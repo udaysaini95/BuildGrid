@@ -15,6 +15,35 @@ test("Evaluation API: Run Tests 20s cooldown, in-flight lock, idempotent Submit,
   const otherEmail = `eval-other-${suffix}@buildgrid.dev`;
 
   t.after(async () => {
+    const users = await prisma.user.findMany({
+      where: { email: { in: [email, otherEmail] } },
+      select: { id: true },
+    });
+    const userIds = users.map((u) => u.id);
+    if (userIds.length > 0) {
+      const sessions = await prisma.assessmentSession.findMany({
+        where: { userId: { in: userIds } },
+        select: { id: true, autoSubmitJobId: true },
+      });
+      for (const s of sessions) {
+        if (s.autoSubmitJobId) {
+          await autoSubmitQueue.getJob(s.autoSubmitJobId).then((j) => j?.remove()).catch(() => {});
+        }
+      }
+      const sessionIds = sessions.map((s) => s.id);
+      if (sessionIds.length > 0) {
+        const runs = await prisma.evaluationRun.findMany({
+          where: { sessionId: { in: sessionIds } },
+          select: { id: true },
+        });
+        for (const r of runs) {
+          await evaluationQueue.getJob(r.id).then((j) => j?.remove()).catch(() => {});
+        }
+        await prisma.evaluationRun.deleteMany({ where: { sessionId: { in: sessionIds } } });
+        await prisma.workspaceSnapshot.deleteMany({ where: { sessionId: { in: sessionIds } } });
+        await prisma.assessmentSession.deleteMany({ where: { id: { in: sessionIds } } });
+      }
+    }
     await prisma.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
     await app.close();
     await evaluationQueue.close();

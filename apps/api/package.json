@@ -12,7 +12,8 @@
     "db:generate": "node scripts/run-prisma.mjs generate",
     "db:migrate": "node scripts/run-prisma.mjs migrate dev",
     "db:push": "node scripts/run-prisma.mjs db push",
-    "seed:repo": "tsx scripts/seed-repo.ts"
+    "seed:repo": "tsx scripts/seed-repo.ts",
+    "make:admin": "tsx scripts/promote-admin.ts"
   },
   "dependencies": {
     "@buildgrid/shared": "*",

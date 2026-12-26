@@ -2,6 +2,7 @@ import { LoginSchema, RegisterSchema } from "@buildgrid/shared";
 import type { FastifyInstance } from "fastify";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
+import { createRateLimiter } from "../../lib/rateLimit.js";
 import {
   createGoogleOAuthTransaction,
   exchangeGoogleCode,
@@ -17,26 +18,50 @@ import {
   setRefreshCookie,
 } from "./tokens.js";
 
-export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/api/auth/register", async (request, reply) => {
-    const input = RegisterSchema.parse(request.body);
-    const session = await registerWithEmail(input);
-    setRefreshCookie(reply, session.rawRefreshToken);
-    return reply.status(201).send({
-      accessToken: session.accessToken,
-      user: session.user,
-    });
+export interface AuthRoutesOptions {
+  authRateLimitMax?: number;
+  rateLimitNamespace?: string;
+}
+
+export async function authRoutes(
+  app: FastifyInstance,
+  options: AuthRoutesOptions = {}
+): Promise<void> {
+  const maxPerMinute = options.authRateLimitMax ?? 60;
+  const authWriteLimiter = createRateLimiter({
+    scope: "auth-write",
+    max: maxPerMinute,
+    windowSec: 60,
+    namespace: options.rateLimitNamespace,
   });
 
-  app.post("/api/auth/login", async (request, reply) => {
-    const input = LoginSchema.parse(request.body);
-    const session = await loginWithEmail(input);
-    setRefreshCookie(reply, session.rawRefreshToken);
-    return reply.status(200).send({
-      accessToken: session.accessToken,
-      user: session.user,
-    });
-  });
+  app.post(
+    "/api/auth/register",
+    { preHandler: authWriteLimiter },
+    async (request, reply) => {
+      const input = RegisterSchema.parse(request.body);
+      const session = await registerWithEmail(input);
+      setRefreshCookie(reply, session.rawRefreshToken);
+      return reply.status(201).send({
+        accessToken: session.accessToken,
+        user: session.user,
+      });
+    }
+  );
+
+  app.post(
+    "/api/auth/login",
+    { preHandler: authWriteLimiter },
+    async (request, reply) => {
+      const input = LoginSchema.parse(request.body);
+      const session = await loginWithEmail(input);
+      setRefreshCookie(reply, session.rawRefreshToken);
+      return reply.status(200).send({
+        accessToken: session.accessToken,
+        user: session.user,
+      });
+    }
+  );
 
   app.post("/api/auth/refresh", async (request, reply) => {
     const rawToken = request.cookies[REFRESH_COOKIE_NAME];

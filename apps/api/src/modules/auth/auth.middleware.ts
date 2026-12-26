@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { AppError } from "../../lib/errors.js";
+import { prisma } from "../../lib/prisma.js";
 import { type AuthPrincipal, verifyAccessToken } from "./tokens.js";
 
 declare module "fastify" {
@@ -30,5 +31,14 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   await requireAuth(request, reply);
   if (request.authUser?.role !== "ADMIN") {
     throw new AppError(403, "FORBIDDEN", "Admin privileges required");
+  }
+
+  const userRecord = await prisma.user.findUnique({
+    where: { id: request.authUser.userId },
+    select: { role: true, status: true },
+  });
+
+  if (!userRecord || userRecord.role !== "ADMIN" || userRecord.status !== "ACTIVE") {
+    throw new AppError(403, "FORBIDDEN", "Active administrator account required");
   }
 }

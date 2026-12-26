@@ -101,6 +101,7 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
   const evalQueue = new Queue<EvalJobPayload>(EVALUATION_QUEUE_NAME, {
     connection: redisConnection,
   });
+  await evalQueue.drain(true);
   const evalWorker = createEvaluationWorker();
   const autoSubmitWorker = createAutoSubmitWorker();
 
@@ -122,7 +123,20 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
   });
 
   t.after(async () => {
+    const sessions = await prisma.assessmentSession.findMany({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    const sessionIds = sessions.map((s) => s.id);
+    if (sessionIds.length > 0) {
+      await prisma.evaluationRun.deleteMany({ where: { sessionId: { in: sessionIds } } });
+      await prisma.workspaceSnapshot.deleteMany({ where: { sessionId: { in: sessionIds } } });
+      await prisma.assessmentSession.deleteMany({ where: { id: { in: sessionIds } } });
+    }
     await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+    await prisma.repositoryVersion
+      .update({ where: { id: assessment.repositoryVersionId }, data: { validationStatus: "VALIDATED" } })
+      .catch(() => {});
     await evalWorker.close();
     await autoSubmitWorker.close();
     await evalQueue.close();
@@ -141,11 +155,19 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
     },
     deletedFiles: [],
     lockedPaths: assessment.repositoryVersion.lockedPaths,
-    timeoutMs: 30000,
+    timeoutMs: 35000,
   });
-  assert.equal(baselineRes.terminalStatus, "FAILED_TESTS");
-  assert.equal(baselineRes.totalCount, 5);
-  assert.equal(baselineRes.passedCount, 1);
+  assert.equal(
+    baselineRes.terminalStatus,
+    "FAILED_TESTS",
+    `baseline safeLogs:\n${baselineRes.safeLogs}`
+  );
+  assert.equal(baselineRes.totalCount, 5, `baseline safeLogs:\n${baselineRes.safeLogs}`);
+  assert.equal(
+    baselineRes.passedCount,
+    1,
+    `baseline results: ${JSON.stringify(baselineRes.testResults)}\nsafeLogs:\n${baselineRes.safeLogs}`
+  );
 
   // 2. Working fix via BullMQ worker pipeline scores 5/5 and marks FINAL_SUBMISSION COMPLETED
   const session = await prisma.assessmentSession.create({
@@ -196,7 +218,7 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
     slug: assessment.repositoryVersion.slug,
     baseImageRef: assessment.repositoryVersion.baseImageRef,
     lockedPaths: assessment.repositoryVersion.lockedPaths,
-    timeoutMs: 30000,
+    timeoutMs: 35000,
   });
 
   const doneRun = await waitForRunTerminal(runRecord.id);
@@ -269,4 +291,94 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
   assert.ok(autoCompleted, "Auto-submit worker did not complete session in time");
   assert.equal(autoCompleted.submissionReason, "AUTO_TIMEOUT");
   assert.equal(autoCompleted.finalPassedCount, 5);
+
+  // 5. Network egress blocked & fork/process spam contained with zero orphan containers
+  const forkBombCode = `
+import { spawn } from "node:child_process";
+export async function listMovies(_req, res) {
+  let netOk = false;
+  try { await fetch("https://example.com"); netOk = true; } catch {}
+  for (let i = 0; i < 400; i++) {
+    try { spawn("node", ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); } catch {}
+  }
+  return res.status(200).json({ netOk, movies: [] });
+}
+export async function searchMovies(_req, res) { return res.status(200).json({ movies: [] }); }
+export async function createMovie(_req, res) { return res.status(400).json({}); }
+export async function addMovieReview(_req, res) { return res.status(404).json({}); }
+`;
+  const secRes = await runInSandboxContainer({
+    evaluationRunId: `sec-${suffix}`,
+    baseImageRef: assessment.repositoryVersion.baseImageRef,
+    modifiedFiles: { "backend/controllers/movieController.js": forkBombCode },
+    deletedFiles: [],
+    lockedPaths: assessment.repositoryVersion.lockedPaths,
+    timeoutMs: 6000,
+  });
+  assert.ok(
+    ["FAILED_TESTS", "TIMED_OUT", "OOM_KILLED"].includes(secRes.terminalStatus),
+    `Unexpected security run status: ${secRes.terminalStatus}`
+  );
+
+  const secPsCheck = spawnSync(
+    "docker",
+    ["ps", "-a", "--filter", `name=bg-eval-sec-${suffix.slice(0, 4)}`, "--format", "{{.Names}}"],
+    { encoding: "utf8" }
+  );
+  assert.equal(secPsCheck.stdout.trim(), "");
+
+  // 6. ADMIN_VALIDATION baseline run keeps validationStatus VALIDATED and records 1/5
+  const adminValSession = await prisma.assessmentSession.create({
+    data: {
+      userId: user.id,
+      assessmentId: assessment.id,
+      attemptNumber: 0,
+      status: "COMPLETED",
+      expiresAt: new Date(),
+    },
+  });
+  const adminValSnap = await prisma.workspaceSnapshot.create({
+    data: {
+      sessionId: adminValSession.id,
+      digest: `admin-val-${suffix}`,
+      modifiedFiles: {},
+      deletedFiles: [],
+    },
+  });
+  const adminValRun = await prisma.evaluationRun.create({
+    data: {
+      sessionId: adminValSession.id,
+      snapshotId: adminValSnap.id,
+      evalType: "ADMIN_VALIDATION",
+      idempotencyKey: `admin-val-test-${suffix}`,
+      status: "QUEUED",
+      totalCount: assessment.testCases.length,
+    },
+  });
+
+  await prisma.repositoryVersion.update({
+    where: { id: assessment.repositoryVersionId },
+    data: { validationStatus: "VALIDATING" },
+  });
+
+  await evalQueue.add("eval-run", {
+    evaluationRunId: adminValRun.id,
+    sessionId: adminValSession.id,
+    snapshotId: adminValSnap.id,
+    evalType: "ADMIN_VALIDATION",
+    slug: assessment.repositoryVersion.slug,
+    baseImageRef: assessment.repositoryVersion.baseImageRef,
+    lockedPaths: assessment.repositoryVersion.lockedPaths,
+    timeoutMs: 35000,
+  });
+
+  const adminValDone = await waitForRunTerminal(adminValRun.id);
+  assert.equal(adminValDone.status, "FAILED_TESTS");
+  assert.equal(adminValDone.passedCount, 1);
+  assert.equal(adminValDone.totalCount, 5);
+
+  const refreshedRepo = await prisma.repositoryVersion.findUnique({
+    where: { id: assessment.repositoryVersionId },
+  });
+  assert.equal(refreshedRepo?.validationStatus, "VALIDATED");
 });

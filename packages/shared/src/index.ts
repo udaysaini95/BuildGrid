@@ -1,3 +1,4 @@
+export * from "./adminSchemas.js";
 export * from "./aiSchemas.js";
 export * from "./authSchemas.js";
 export * from "./buildgridConfig.js";

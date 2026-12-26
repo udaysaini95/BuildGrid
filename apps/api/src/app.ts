@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { AppError } from "./lib/errors.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
+import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { aiTutorRoutes } from "./modules/ai-tutor/aiTutor.routes.js";
 import { assessmentsRoutes } from "./modules/assessments/assessments.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -13,8 +14,14 @@ import { evaluationRoutes } from "./modules/evaluation/evaluation.routes.js";
 import { profileRoutes } from "./modules/profile/profile.routes.js";
 import { sessionsRoutes } from "./modules/sessions/sessions.routes.js";
 
-export async function buildApp() {
+export interface BuildAppOptions {
+  authRateLimitMax?: number;
+  rateLimitNamespace?: string;
+}
+
+export async function buildApp(options: BuildAppOptions = {}) {
   const app = Fastify({
+    bodyLimit: 4 * 1024 * 1024, // Allow >2 MB payloads so PostgresSnapshotStore enforces exact 2 MB diff cap with 413
     logger: {
       level: env.NODE_ENV === "production" ? "info" : "debug",
     },
@@ -26,6 +33,16 @@ export async function buildApp() {
   });
 
   await app.register(cookie);
+
+  // Baseline browser & API security headers (NFR-SEC-01)
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    reply.header("X-DNS-Prefetch-Control", "off");
+    return payload;
+  });
 
   app.setErrorHandler((err, _request, reply) => {
     if (err instanceof AppError) {
@@ -90,12 +107,16 @@ export async function buildApp() {
     }
   });
 
-  await app.register(authRoutes);
+  await app.register(authRoutes, {
+    authRateLimitMax: options.authRateLimitMax,
+    rateLimitNamespace: options.rateLimitNamespace,
+  });
   await app.register(profileRoutes);
   await app.register(assessmentsRoutes);
   await app.register(sessionsRoutes);
   await app.register(evaluationRoutes);
   await app.register(aiTutorRoutes);
+  await app.register(adminRoutes);
 
   return app;
 }

@@ -57,7 +57,7 @@ export async function startOrResumeSession(userId: string, assessmentId: string)
   const now = new Date();
 
   const activeSession = await prisma.assessmentSession.findFirst({
-    where: { userId, assessmentId, status: "ACTIVE" },
+    where: { userId, assessmentId, attemptNumber: { gt: 0 }, status: "ACTIVE" },
     orderBy: { attemptNumber: "desc" },
   });
 
@@ -82,7 +82,7 @@ export async function startOrResumeSession(userId: string, assessmentId: string)
   }
 
   const usedCount = await prisma.assessmentSession.count({
-    where: { userId, assessmentId },
+    where: { userId, assessmentId, attemptNumber: { gt: 0 } },
   });
 
   if (usedCount >= assessment.repositoryVersion.maxAttempts) {
