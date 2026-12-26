@@ -2,6 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { verifyAccessToken } from "../auth/tokens.js";
+import {
+  hasStaticPublicPreview,
+  readExistingPreviewPng,
+  renderFallbackPreviewSvg,
+} from "../repositories/previewSnapshot.js";
 
 async function extractOptionalUserId(authHeader?: string): Promise<string | null> {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
@@ -11,6 +16,13 @@ async function extractOptionalUserId(authHeader?: string): Promise<string | null
   } catch {
     return null;
   }
+}
+
+async function resolvePreviewPath(slug: string): Promise<string> {
+  const hasPublicPng = await hasStaticPublicPreview(slug);
+  return hasPublicPng
+    ? `/previews/${slug}.png`
+    : `/api/assessments/${encodeURIComponent(slug)}/preview-snapshot`;
 }
 
 export async function assessmentsRoutes(app: FastifyInstance): Promise<void> {
@@ -54,8 +66,8 @@ export async function assessmentsRoutes(app: FastifyInstance): Promise<void> {
       },
     });
 
-    return {
-      assessments: assessments.map((a) => ({
+    const mapped = await Promise.all(
+      assessments.map(async (a) => ({
         id: a.id,
         status: a.status,
         publishedAt: a.publishedAt,
@@ -68,11 +80,65 @@ export async function assessmentsRoutes(app: FastifyInstance): Promise<void> {
         maxAttempts: a.repositoryVersion.maxAttempts,
         runCooldownSec: a.repositoryVersion.runCooldownSec,
         hasPreviewSupport: Boolean(a.repositoryVersion.previewConfig),
+        previewImageUrl: await resolvePreviewPath(a.repositoryVersion.slug),
         testCount: a.testCases.length,
         testCases: a.testCases,
         userAttempts: Array.isArray(a.sessions) ? a.sessions : [],
-      })),
-    };
+      }))
+    );
+
+    return { assessments: mapped };
+  });
+
+  app.get("/api/assessments/:slug/preview-snapshot", async (request, reply) => {
+    const { slug } = request.params as { slug: string };
+
+    const repoVersion = await prisma.repositoryVersion.findUnique({
+      where: { slug },
+      select: {
+        slug: true,
+        title: true,
+        stackTags: true,
+        previewConfig: true,
+        assessments: {
+          take: 1,
+          orderBy: { createdAt: "desc" },
+          select: {
+            testCases: {
+              orderBy: { orderIndex: "asc" },
+              select: { title: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!repoVersion) {
+      throw new AppError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
+    }
+
+    const png = await readExistingPreviewPng(repoVersion.slug);
+    if (png) {
+      return reply
+        .header("Cross-Origin-Resource-Policy", "cross-origin")
+        .header("Content-Type", "image/png")
+        .header("Cache-Control", "public, max-age=300")
+        .send(png);
+    }
+
+    const svg = renderFallbackPreviewSvg({
+      slug: repoVersion.slug,
+      title: repoVersion.title,
+      stackTags: repoVersion.stackTags,
+      hasPreviewSupport: Boolean(repoVersion.previewConfig),
+      tests: repoVersion.assessments[0]?.testCases ?? [],
+    });
+
+    return reply
+      .header("Cross-Origin-Resource-Policy", "cross-origin")
+      .header("Content-Type", "image/svg+xml; charset=utf-8")
+      .header("Cache-Control", "public, max-age=60")
+      .send(svg);
   });
 
   app.get("/api/assessments/:slug", async (request) => {
@@ -114,6 +180,8 @@ export async function assessmentsRoutes(app: FastifyInstance): Promise<void> {
         aiQuota: assessment.repositoryVersion.aiQuota,
         lockedPaths: assessment.repositoryVersion.lockedPaths,
         creatableRoots: assessment.repositoryVersion.creatableRoots,
+        hasPreviewSupport: Boolean(assessment.repositoryVersion.previewConfig),
+        previewImageUrl: await resolvePreviewPath(assessment.repositoryVersion.slug),
         testCases: assessment.testCases,
         userAttempts: Array.isArray(assessment.sessions) ? assessment.sessions : [],
       },

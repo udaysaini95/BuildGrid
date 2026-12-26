@@ -7,6 +7,7 @@ import type { AdminImportRepositoryInput, BuildGridManifest } from "@buildgrid/s
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { indexRepositoryVersion } from "../ai-tutor/repoIndexer.service.js";
+import { captureFrontendPreviewSnapshot } from "./previewSnapshot.js";
 import {
   loadOrSynthesizeManifest,
   loadTemplateManifest,
@@ -312,6 +313,7 @@ export async function importRepositorySource(
     assessmentStatus: "DRAFT",
   });
 
+  await captureFrontendPreviewSnapshot(manifest.slug, templateDir);
   const indexResult = await indexRepositoryVersion(seeded.repositoryVersionId);
   const refreshedRepo = await prisma.repositoryVersion.findUnique({
     where: { id: seeded.repositoryVersionId },

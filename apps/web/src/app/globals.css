@@ -11,12 +11,20 @@
 }
 
 @layer base {
+  html {
+    overflow-y: scroll;
+  }
+
   html,
   body {
     background-color: var(--bg-obsidian);
     color: var(--text-primary);
     font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   code,

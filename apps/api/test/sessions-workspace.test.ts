@@ -4,6 +4,7 @@ import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
+import { renderFallbackPreviewSvg } from "../src/modules/repositories/previewSnapshot.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
 
 test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt limit", async (t) => {
@@ -219,4 +220,36 @@ test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt 
     headers: { Authorization: `Bearer ${tokenA}` },
   });
   assert.equal(attempt4Res.statusCode, 403);
+
+  // 9. Catalog previewImageUrl & fallback SVG snapshot checks
+  const listRes = await app.inject({
+    method: "GET",
+    url: "/api/assessments",
+  });
+  assert.equal(listRes.statusCode, 200);
+  const catalog = (
+    listRes.json() as {
+      assessments: Array<{ slug: string; previewImageUrl: string }>;
+    }
+  ).assessments;
+  const movieDb = catalog.find((item) => item.slug === "moviedb-search");
+  assert.ok(movieDb?.previewImageUrl.startsWith("/previews/moviedb-search.png"));
+
+  const snapRes = await app.inject({
+    method: "GET",
+    url: "/api/assessments/moviedb-search/preview-snapshot",
+  });
+  assert.equal(snapRes.statusCode, 200);
+  assert.equal(snapRes.headers["cross-origin-resource-policy"], "cross-origin");
+  assert.equal(snapRes.headers["content-type"], "image/png");
+
+  const svgFallback = renderFallbackPreviewSvg({
+    slug: "custom-app",
+    title: "Custom <App> & API",
+    stackTags: ["Node.js", "Express"],
+    hasPreviewSupport: false,
+    tests: [{ title: "Returns 200 on /health" }],
+  });
+  assert.ok(svgFallback.includes("<svg"));
+  assert.ok(svgFallback.includes("Custom &lt;App&gt; &amp; API"));
 });

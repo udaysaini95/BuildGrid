@@ -14,6 +14,16 @@ interface TerminalPanelProps {
   registerApi?: (api: { writeLine: (text: string) => void }) => void;
 }
 
+interface XTermInternal {
+  _core?: {
+    _renderService?: {
+      _renderer?: {
+        value?: unknown;
+      };
+    };
+  };
+}
+
 export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onCommandRef = useRef(onCommand);
@@ -25,159 +35,207 @@ export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
     const el = hostRef.current;
     if (!el) return;
 
-    const term = new XTerm({
-      cursorBlink: true,
-      fontFamily: "var(--font-mono), JetBrains Mono, monospace",
-      fontSize: 12.5,
-      lineHeight: 1.45,
-      theme: {
-        background: "#09090b",
-        foreground: "#e4e4e7",
-        cursor: "#10b981",
-        selectionBackground: "#10b98133",
-        green: "#10b981",
-        brightGreen: "#34d399",
-        yellow: "#f59e0b",
-        red: "#ef4444",
-        cyan: "#2dd4bf",
-      },
-    });
+    let disposed = false;
+    let initRafId = 0;
+    let resizeRafId = 0;
+    let term: XTerm | null = null;
+    let fit: FitAddon | null = null;
+    let disposable: { dispose: () => void } | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    const pendingWrites: string[] = [];
 
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(el);
-    try {
-      fit.fit();
-    } catch {
-      // ignore initial layout pass
-    }
-
-    const prompt = () => term.write("\r\n\x1b[32mbuildgrid\x1b[0m:\x1b[36m~/repo\x1b[0m$ ");
-
-    term.writeln("\x1b[90mType 'help', 'ls', 'cat <path>', 'npm test', or 'clear'.\x1b[0m");
-    prompt();
+    const writePrompt = (target: XTerm) =>
+      target.write("\r\n\x1b[32mbuildgrid\x1b[0m:\x1b[36m~/repo\x1b[0m$ ");
 
     registerApiRef.current?.({
       writeLine: (text: string) => {
+        if (disposed) return;
+        if (!term || !term.element) {
+          pendingWrites.push(text);
+          return;
+        }
         term.writeln(`\r\n${text}`);
-        prompt();
+        writePrompt(term);
       },
     });
 
-    let buffer = "";
-    let busy = false;
-    const history: string[] = [];
-    let historyIdx = 0;
-
-    const replaceInput = (next: string) => {
-      while (buffer.length > 0) {
-        term.write("\b \b");
-        buffer = buffer.slice(0, -1);
-      }
-      buffer = next;
-      if (next) term.write(next);
-    };
-
-    const disposable = term.onData((data) => {
-      if (busy) return;
-
-      // Ctrl+C cancels current input line
-      if (data === "\u0003") {
-        buffer = "";
-        term.write("^C");
-        prompt();
-        return;
-      }
-
-      // Ctrl+L clears terminal screen
-      if (data === "\u000c") {
-        term.clear();
-        prompt();
-        return;
-      }
-
-      // Arrow Up / Down command history
-      if (data === "\x1b[A") {
-        if (historyIdx > 0) {
-          historyIdx -= 1;
-          replaceInput(history[historyIdx] ?? "");
-        }
-        return;
-      }
-      if (data === "\x1b[B") {
-        if (historyIdx < history.length - 1) {
-          historyIdx += 1;
-          replaceInput(history[historyIdx] ?? "");
-        } else {
-          historyIdx = history.length;
-          replaceInput("");
-        }
-        return;
-      }
-
-      if (data === "\r") {
-        const cmd = buffer.trim();
-        buffer = "";
-        term.write("\r\n");
-
-        if (cmd === "clear") {
-          history.push(cmd);
-          historyIdx = history.length;
-          term.clear();
-          prompt();
-          return;
-        }
-
-        if (cmd.length === 0) {
-          prompt();
-          return;
-        }
-
-        history.push(cmd);
-        historyIdx = history.length;
-        busy = true;
-
-        void Promise.resolve(
-          onCommandRef.current(cmd, (out) => {
-            if (!out) return;
-            for (const line of out.split("\n")) {
-              term.writeln(line);
-            }
-          })
-        )
-          .catch((err) => {
-            term.writeln(
-              `\x1b[31m${err instanceof Error ? err.message : "Command failed"}\x1b[0m`
-            );
-          })
-          .finally(() => {
-            busy = false;
-            prompt();
-          });
-      } else if (data === "\u007F" || data === "\b") {
-        if (buffer.length > 0) {
-          buffer = buffer.slice(0, -1);
-          term.write("\b \b");
-        }
-      } else if (data >= " ") {
-        buffer += data;
-        term.write(data);
-      }
-    });
-
-    const resizeObserver = new ResizeObserver(() => {
+    const safeFit = () => {
+      if (disposed || !term || !fit || !term.element || !el.isConnected) return;
+      if (el.clientWidth === 0 || el.clientHeight === 0) return;
+      const internal = term as unknown as XTermInternal;
+      if (!internal._core?._renderService?._renderer?.value) return;
       try {
         fit.fit();
       } catch {
-        // Ignore transient resize errors
+        // Ignore transient layout measurements during panel transitions
       }
+    };
+
+    // Defer xterm mount by one animation frame so React StrictMode's immediate
+    // mount->unmount cleanup cancels cleanly before xterm creates async renderer timers.
+    initRafId = requestAnimationFrame(() => {
+      if (disposed || !el.isConnected) return;
+
+      const instance = new XTerm({
+        cursorBlink: true,
+        fontFamily: "var(--font-mono), JetBrains Mono, monospace",
+        fontSize: 12.5,
+        lineHeight: 1.45,
+        theme: {
+          background: "#09090b",
+          foreground: "#e4e4e7",
+          cursor: "#10b981",
+          selectionBackground: "#10b98133",
+          green: "#10b981",
+          brightGreen: "#34d399",
+          yellow: "#f59e0b",
+          red: "#ef4444",
+          cyan: "#2dd4bf",
+        },
+      });
+
+      const fitAddon = new FitAddon();
+      instance.loadAddon(fitAddon);
+      instance.open(el);
+
+      term = instance;
+      fit = fitAddon;
+
+      instance.writeln("\x1b[90mType 'help', 'ls', 'cat <path>', 'npm test', or 'clear'.\x1b[0m");
+      writePrompt(instance);
+
+      if (pendingWrites.length > 0) {
+        for (const line of pendingWrites.splice(0, pendingWrites.length)) {
+          instance.writeln(`\r\n${line}`);
+        }
+        writePrompt(instance);
+      }
+
+      safeFit();
+      void document.fonts?.ready.then(() => {
+        if (!disposed) safeFit();
+      });
+
+      let buffer = "";
+      let busy = false;
+      const history: string[] = [];
+      let historyIdx = 0;
+
+      const replaceInput = (next: string) => {
+        while (buffer.length > 0) {
+          instance.write("\b \b");
+          buffer = buffer.slice(0, -1);
+        }
+        buffer = next;
+        if (next) instance.write(next);
+      };
+
+      disposable = instance.onData((data) => {
+        if (busy || disposed) return;
+
+        // Ctrl+C cancels current input line
+        if (data === "\u0003") {
+          buffer = "";
+          instance.write("^C");
+          writePrompt(instance);
+          return;
+        }
+
+        // Ctrl+L clears terminal screen
+        if (data === "\u000c") {
+          instance.clear();
+          writePrompt(instance);
+          return;
+        }
+
+        // Arrow Up / Down command history
+        if (data === "\x1b[A") {
+          if (historyIdx > 0) {
+            historyIdx -= 1;
+            replaceInput(history[historyIdx] ?? "");
+          }
+          return;
+        }
+        if (data === "\x1b[B") {
+          if (historyIdx < history.length - 1) {
+            historyIdx += 1;
+            replaceInput(history[historyIdx] ?? "");
+          } else {
+            historyIdx = history.length;
+            replaceInput("");
+          }
+          return;
+        }
+
+        if (data === "\r") {
+          const cmd = buffer.trim();
+          buffer = "";
+          instance.write("\r\n");
+
+          if (cmd === "clear") {
+            history.push(cmd);
+            historyIdx = history.length;
+            instance.clear();
+            writePrompt(instance);
+            return;
+          }
+
+          if (cmd.length === 0) {
+            writePrompt(instance);
+            return;
+          }
+
+          history.push(cmd);
+          historyIdx = history.length;
+          busy = true;
+
+          void Promise.resolve(
+            onCommandRef.current(cmd, (out) => {
+              if (!out || disposed) return;
+              for (const line of out.split("\n")) {
+                instance.writeln(line);
+              }
+            })
+          )
+            .catch((err) => {
+              if (!disposed) {
+                instance.writeln(
+                  `\x1b[31m${err instanceof Error ? err.message : "Command failed"}\x1b[0m`
+                );
+              }
+            })
+            .finally(() => {
+              busy = false;
+              if (!disposed) writePrompt(instance);
+            });
+        } else if (data === "\u007F" || data === "\b") {
+          if (buffer.length > 0) {
+            buffer = buffer.slice(0, -1);
+            instance.write("\b \b");
+          }
+        } else if (data >= " ") {
+          buffer += data;
+          instance.write(data);
+        }
+      });
+
+      resizeObserver = new ResizeObserver(() => {
+        if (disposed) return;
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = requestAnimationFrame(safeFit);
+      });
+      resizeObserver.observe(el);
     });
-    resizeObserver.observe(el);
 
     return () => {
-      resizeObserver.disconnect();
-      disposable.dispose();
-      term.dispose();
+      disposed = true;
+      cancelAnimationFrame(initRafId);
+      cancelAnimationFrame(resizeRafId);
+      resizeObserver?.disconnect();
+      disposable?.dispose();
+      term?.dispose();
+      term = null;
+      fit = null;
     };
   }, []);
 
