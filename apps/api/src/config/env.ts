@@ -28,7 +28,21 @@ const EnvSchema = z.object({
   GEMINI_TUTOR_MODEL: z.string().default("gemini-2.5-flash"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   GEMINI_EMBEDDING_DIMS: z.coerce.number().int().default(768),
+  ADMIN_EMAILS: z.string().optional().default(""),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;
 export const env: AppEnv = EnvSchema.parse(process.env);
+
+export function isAllowlistedAdminEmail(
+  email: string,
+  allowlistCsv: string = env.ADMIN_EMAILS
+): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !allowlistCsv) return false;
+  return allowlistCsv
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(normalized);
+}

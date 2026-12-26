@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { LoginInput, RegisterInput } from "@buildgrid/shared";
 import argon2 from "argon2";
-import { env } from "../../config/env.js";
+import { env, isAllowlistedAdminEmail } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import {
@@ -107,13 +107,14 @@ export async function registerWithEmail(input: RegisterInput): Promise<IssuedAut
 
   const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
   const handle = await generateUniqueHandle(input.displayName || input.email.split("@")[0] || "dev");
+  const initialRole: UserRole = isAllowlistedAdminEmail(input.email) ? "ADMIN" : "CANDIDATE";
 
   const created = await prisma.$transaction(async (tx) => {
     return tx.user.create({
       data: {
         email: input.email,
         passwordHash,
-        role: "CANDIDATE",
+        role: initialRole,
         profile: {
           create: {
             displayName: input.displayName,
@@ -155,7 +156,16 @@ export async function loginWithEmail(input: LoginInput): Promise<IssuedAuthSessi
     throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password");
   }
 
-  return issueNewTokenFamily(user);
+  let effectiveRole = user.role;
+  if (effectiveRole !== "ADMIN" && isAllowlistedAdminEmail(user.email)) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { role: "ADMIN" },
+    });
+    effectiveRole = "ADMIN";
+  }
+
+  return issueNewTokenFamily({ ...user, role: effectiveRole });
 }
 
 export async function rotateRefreshToken(rawToken: string): Promise<IssuedAuthSession> {
@@ -221,10 +231,19 @@ export async function rotateRefreshToken(rawToken: string): Promise<IssuedAuthSe
     });
   });
 
+  let effectiveRole = record.user.role;
+  if (effectiveRole !== "ADMIN" && isAllowlistedAdminEmail(record.user.email)) {
+    await prisma.user.update({
+      where: { id: record.user.id },
+      data: { role: "ADMIN" },
+    });
+    effectiveRole = "ADMIN";
+  }
+
   const accessToken = await signAccessToken({
     userId: record.user.id,
     email: record.user.email,
-    role: record.user.role,
+    role: effectiveRole,
   });
 
   return {
@@ -233,7 +252,7 @@ export async function rotateRefreshToken(rawToken: string): Promise<IssuedAuthSe
     user: {
       id: record.user.id,
       email: record.user.email,
-      role: record.user.role,
+      role: effectiveRole,
       profile: record.user.profile ?? {
         displayName: record.user.email.split("@")[0] ?? "Developer",
         handle: record.user.id.slice(0, 8),
@@ -375,11 +394,13 @@ export async function exchangeGoogleCode(
     if (user.status !== "ACTIVE") {
       throw new AppError(403, "ACCOUNT_SUSPENDED", "Account is suspended");
     }
-    if (!user.googleId) {
+    const needsAdminPromo = user.role !== "ADMIN" && isAllowlistedAdminEmail(normalizedEmail);
+    if (!user.googleId || needsAdminPromo) {
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
-          googleId: googleUser.sub,
+          googleId: user.googleId ?? googleUser.sub,
+          role: needsAdminPromo ? "ADMIN" : user.role,
           profile: user.profile
             ? undefined
             : {
@@ -399,11 +420,12 @@ export async function exchangeGoogleCode(
     }
   } else {
     const handle = await generateUniqueHandle(displayName);
+    const initialRole: UserRole = isAllowlistedAdminEmail(normalizedEmail) ? "ADMIN" : "CANDIDATE";
     user = await prisma.user.create({
       data: {
         email: normalizedEmail,
         googleId: googleUser.sub,
-        role: "CANDIDATE",
+        role: initialRole,
         profile: {
           create: {
             displayName,

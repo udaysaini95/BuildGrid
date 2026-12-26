@@ -1,4 +1,5 @@
 import { type AssessmentStatusInput, EVAL_TIMEOUT_SECONDS } from "@buildgrid/shared";
+import { isAllowlistedAdminEmail } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { evaluationQueue } from "../../lib/queues.js";
@@ -16,6 +17,7 @@ export async function getAdminOverview() {
     assessments,
     recentRuns,
     flaggedAiLogs,
+    users,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.assessmentSession.count({
@@ -99,6 +101,19 @@ export async function getAdminOverview() {
         },
       },
     }),
+    prisma.user.findMany({
+      orderBy: [{ role: "desc" }, { createdAt: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        createdAt: true,
+        profile: { select: { displayName: true, handle: true } },
+        _count: { select: { sessions: { where: { attemptNumber: { gt: 0 } } } } },
+      },
+    }),
   ]);
 
   return {
@@ -153,6 +168,17 @@ export async function getAdminOverview() {
       policyAction: m.policyAction,
       contentPreview: m.content.slice(0, 180),
       createdAt: m.createdAt,
+    })),
+    users: users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      role: u.role,
+      status: u.status,
+      isAllowlisted: isAllowlistedAdminEmail(u.email),
+      displayName: u.profile?.displayName ?? u.email.split("@")[0] ?? "Developer",
+      handle: u.profile?.handle ?? u.id.slice(0, 8),
+      sessionCount: u._count.sessions,
+      createdAt: u.createdAt,
     })),
   };
 }
@@ -336,4 +362,43 @@ export async function resetDemoEnvironment() {
     clearedSessions: sessionIds.length,
     seededSlug: seeded.slug,
   };
+}
+
+export async function updateAdminUserRole(
+  actingAdminId: string,
+  targetUserId: string,
+  role: "CANDIDATE" | "ADMIN"
+) {
+  if (actingAdminId === targetUserId && role !== "ADMIN") {
+    throw new AppError(
+      400,
+      "CANNOT_SELF_DEMOTE",
+      "You cannot revoke your own administrator privileges"
+    );
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { id: true, email: true, role: true },
+  });
+
+  if (!target) {
+    throw new AppError(404, "USER_NOT_FOUND", "User not found");
+  }
+
+  if (role !== "ADMIN" && isAllowlistedAdminEmail(target.email)) {
+    throw new AppError(
+      400,
+      "ALLOWLISTED_ADMIN",
+      "This account is protected by server ADMIN_EMAILS configuration"
+    );
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: targetUserId },
+    data: { role },
+    select: { id: true, email: true, role: true },
+  });
+
+  return { user: updated };
 }

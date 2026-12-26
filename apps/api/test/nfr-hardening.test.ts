@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "../src/app.js";
+import { isAllowlistedAdminEmail } from "../src/config/env.js";
 import { prisma } from "../src/lib/prisma.js";
 import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
@@ -356,10 +357,64 @@ test("NFR & Admin Hardening: RBAC, release gate, payload limits, double-submit C
   const ov = overviewRes.json() as {
     stats: { totalUsers: number; totalRuns: number };
     assessments: Array<{ slug: string }>;
+    users: Array<{ id: string; email: string; role: string }>;
   };
   assert.ok(ov.stats.totalUsers >= 2);
   assert.ok(ov.stats.totalRuns >= 1);
   assert.ok(ov.assessments.some((a) => a.slug === tempTemplateSlug));
+  assert.ok(ov.users.some((u) => u.email === candEmail));
+
+  // 9. Approach A: Allowlist helper, in-app role management, and self-demotion guard
+  assert.equal(
+    isAllowlistedAdminEmail("TeamUs885@gmail.com", " other@x.com , teamus885@gmail.com "),
+    true
+  );
+  assert.equal(isAllowlistedAdminEmail("stranger@x.com", "teamus885@gmail.com"), false);
+
+  const candRecord = ov.users.find((u) => u.email === candEmail);
+  const adminRecord = ov.users.find((u) => u.email === adminEmail);
+  assert.ok(candRecord && adminRecord);
+
+  // Admin can promote & demote another user via UI API
+  const promoRes = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/users/${candRecord.id}/role`,
+    headers: { Authorization: `Bearer ${adminToken}` },
+    payload: { role: "ADMIN" },
+  });
+  assert.equal(promoRes.statusCode, 200);
+  assert.equal((promoRes.json() as { user: { role: string } }).user.role, "ADMIN");
+
+  // Self-demotion blocked
+  const selfDemote = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/users/${adminRecord.id}/role`,
+    headers: { Authorization: `Bearer ${adminToken}` },
+    payload: { role: "CANDIDATE" },
+  });
+  assert.equal(selfDemote.statusCode, 400);
+  assert.equal(
+    (selfDemote.json() as { error: { code: string } }).error.code,
+    "CANNOT_SELF_DEMOTE"
+  );
+
+  // Revoke promoted candidate cleanly
+  const demoteRes = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/users/${candRecord.id}/role`,
+    headers: { Authorization: `Bearer ${adminToken}` },
+    payload: { role: "CANDIDATE" },
+  });
+  assert.equal(demoteRes.statusCode, 200);
+
+  // Candidate cannot call role API (403)
+  const candRoleAttempt = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/users/${adminRecord.id}/role`,
+    headers: { Authorization: `Bearer ${candToken}` },
+    payload: { role: "CANDIDATE" },
+  });
+  assert.equal(candRoleAttempt.statusCode, 403);
 
   // Immediate DB role revocation invalidates even an unexpired ADMIN JWT
   await prisma.user.update({

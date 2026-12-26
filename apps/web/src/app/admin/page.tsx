@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -81,6 +82,17 @@ interface AdminOverviewResponse {
     contentPreview: string;
     createdAt: string;
   }>;
+  users: Array<{
+    id: string;
+    email: string;
+    role: "CANDIDATE" | "ADMIN";
+    status: "ACTIVE" | "SUSPENDED";
+    isAllowlisted: boolean;
+    displayName: string;
+    handle: string;
+    sessionCount: number;
+    createdAt: string;
+  }>;
 }
 
 const VALIDATION_BADGE: Record<string, string> = {
@@ -104,7 +116,9 @@ export default function AdminConsolePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<"assessments" | "runs" | "ai">("assessments");
+  const [activeTab, setActiveTab] = useState<"assessments" | "runs" | "ai" | "users">(
+    "assessments"
+  );
 
   const [showImport, setShowImport] = useState(false);
   const [sourceType, setSourceType] = useState<"LOCAL_TEMPLATE" | "GIT">("LOCAL_TEMPLATE");
@@ -295,6 +309,33 @@ export default function AdminConsolePage() {
     }
   }
 
+  async function handleUserRoleChange(
+    targetUserId: string,
+    email: string,
+    nextRole: "CANDIDATE" | "ADMIN"
+  ) {
+    setBusyActionId(`role:${targetUserId}`);
+    setBanner(null);
+    try {
+      await apiFetch(`/api/admin/users/${targetUserId}/role`, {
+        method: "PATCH",
+        body: JSON.stringify({ role: nextRole }),
+      });
+      setBanner({
+        kind: "ok",
+        text: `Updated ${email} role to ${nextRole}.`,
+      });
+      await loadOverview();
+    } catch (err) {
+      setBanner({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Failed to update user role",
+      });
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
   if (authLoading || loading) {
     return (
       <main className="mx-auto flex min-h-[60vh] max-w-6xl items-center justify-center px-4">
@@ -326,18 +367,20 @@ export default function AdminConsolePage() {
 
   if (user.role !== "ADMIN") {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16">
+      <main className="mx-auto max-w-xl px-4 py-16 text-center">
         <div className="rounded-2xl border border-rose-500/30 bg-[#0D1114] p-8">
-          <ShieldAlert className="h-8 w-8 text-rose-400" />
-          <h1 className="mt-3 text-lg font-semibold text-zinc-100">403 · Admin Access Required</h1>
+          <ShieldAlert className="mx-auto h-8 w-8 text-rose-400" />
+          <h1 className="mt-3 text-lg font-semibold text-zinc-100">403 · Access Denied</h1>
           <p className="mt-1.5 text-sm text-zinc-400">
-            Signed in as <span className="font-mono text-zinc-200">{user.email}</span> (role:{" "}
-            <span className="font-mono text-amber-300">{user.role}</span>). Promote your account via
-            CLI to open the Admin Console:
+            Signed in as <span className="font-mono text-zinc-200">{user.email}</span>. This area is
+            restricted to authorized BuildGrid administrators.
           </p>
-          <pre className="mt-4 overflow-x-auto rounded-lg border border-[#18221D] bg-[#07090B] p-3 font-mono text-xs text-emerald-300">
-            npm run make:admin -- {user.email}
-          </pre>
+          <Link
+            href="/assessments"
+            className="mt-5 inline-flex items-center rounded-lg border border-[#18221D] bg-[#07090B] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-emerald-500/40"
+          >
+            Back to Assessments
+          </Link>
         </div>
       </main>
     );
@@ -602,6 +645,11 @@ export default function AdminConsolePage() {
                 label: `Flagged AI Safety Logs (${overview.flaggedAiLogs.length})`,
                 icon: Sparkles,
               },
+              {
+                id: "users" as const,
+                label: `Users & Roles (${overview.users.length})`,
+                icon: Users,
+              },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -840,6 +888,88 @@ export default function AdminConsolePage() {
                       </td>
                     </tr>
                   ) : null}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+
+          {activeTab === "users" ? (
+            <div className="overflow-x-auto rounded-2xl border border-[#18221D] bg-[#0D1114]">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#18221D] bg-[#07090B] text-[11px] uppercase tracking-wider text-zinc-500">
+                  <tr>
+                    <th className="px-4 py-3">User</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Attempts</th>
+                    <th className="px-4 py-3 text-right">Access Control</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#18221D]">
+                  {overview.users.map((u) => {
+                    const isSelf = u.id === user.id;
+                    const isBusy = busyActionId === `role:${u.id}`;
+                    return (
+                      <tr key={u.id} className="hover:bg-[#12181D]/40">
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-zinc-100">
+                            {u.displayName}{" "}
+                            <span className="font-mono text-[11px] text-zinc-400">@{u.handle}</span>
+                          </div>
+                          <div className="font-mono text-[11px] text-zinc-400">{u.email}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-2 py-0.5 font-mono text-[11px] ${
+                                u.role === "ADMIN"
+                                  ? "bg-emerald-500/15 text-emerald-300"
+                                  : "bg-zinc-800 text-zinc-300"
+                              }`}
+                            >
+                              {u.role}
+                            </span>
+                            {u.isAllowlisted ? (
+                              <span
+                                title="Protected by server ADMIN_EMAILS"
+                                className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300"
+                              >
+                                env-allowlist
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-300">{u.sessionCount}</td>
+                        <td className="px-4 py-3 text-right">
+                          {u.role === "ADMIN" ? (
+                            <button
+                              type="button"
+                              disabled={isBusy || isSelf || u.isAllowlisted}
+                              title={
+                                isSelf
+                                  ? "Cannot revoke your own admin role"
+                                  : u.isAllowlisted
+                                    ? "Managed via ADMIN_EMAILS"
+                                    : "Demote to Candidate"
+                              }
+                              onClick={() => void handleUserRoleChange(u.id, u.email, "CANDIDATE")}
+                              className="rounded-md border border-zinc-700 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {isSelf ? "Current Admin" : "Revoke Admin"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleUserRoleChange(u.id, u.email, "ADMIN")}
+                              className="rounded-md bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                            >
+                              Grant Admin
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

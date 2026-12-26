@@ -2,6 +2,7 @@ import {
   AdminDemoResetSchema,
   AdminImportRepositorySchema,
   AdminUpdateAssessmentStatusSchema,
+  AdminUpdateUserRoleSchema,
 } from "@buildgrid/shared";
 import type { FastifyInstance } from "fastify";
 import { requireAdmin } from "../auth/auth.middleware.js";
@@ -11,6 +12,7 @@ import {
   reindexAssessmentAi,
   resetDemoEnvironment,
   triggerAssessmentValidation,
+  updateAdminUserRole,
   updateAssessmentStatus,
 } from "./admin.service.js";
 
@@ -64,6 +66,16 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     async (request) => {
       AdminDemoResetSchema.parse(request.body);
       return resetDemoEnvironment();
+    }
+  );
+
+  app.patch(
+    "/api/admin/users/:userId/role",
+    { preHandler: requireAdmin },
+    async (request) => {
+      const { userId } = request.params as { userId: string };
+      const input = AdminUpdateUserRoleSchema.parse(request.body);
+      return updateAdminUserRole(request.authUser!.userId, userId, input.role);
     }
   );
 }

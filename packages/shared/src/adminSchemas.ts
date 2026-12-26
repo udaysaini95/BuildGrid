@@ -46,3 +46,8 @@ export const AdminDemoResetSchema = z.object({
   confirm: z.literal("RESET_DEMO"),
 });
 export type AdminDemoResetInput = z.infer<typeof AdminDemoResetSchema>;
+
+export const AdminUpdateUserRoleSchema = z.object({
+  role: z.enum(["CANDIDATE", "ADMIN"]),
+});
+export type AdminUpdateUserRoleInput = z.infer<typeof AdminUpdateUserRoleSchema>;
