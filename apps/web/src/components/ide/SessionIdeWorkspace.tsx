@@ -53,6 +53,15 @@ interface LiveTestResult {
   failureSummary: string | null;
 }
 
+interface AiChatMessage {
+  id: string;
+  sender: "USER" | "ASSISTANT";
+  content: string;
+  attachedFiles: string[];
+  policyAction: "ALLOWED" | "HINT_DOWNGRADED" | "REFUSED" | null;
+  citations: Array<{ filePath: string; startLine: number; endLine?: number }>;
+}
+
 interface SessionPayload {
   session: {
     id: string;
@@ -105,6 +114,14 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newFileInput, setNewFileInput] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
+
+  const [aiMessages, setAiMessages] = useState<AiChatMessage[]>([]);
+  const [aiUsed, setAiUsed] = useState(0);
+  const [aiInput, setAiInput] = useState("");
+  const [aiAttachedFiles, setAiAttachedFiles] = useState<string[]>([]);
+  const [aiSending, setAiSending] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const terminalApiRef = useRef<{ writeLine: (text: string) => void } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -139,8 +156,20 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
       revisionRef.current = payload.revision;
       setSecondsLeft(payload.session.secondsRemaining);
       setCooldownLeft(payload.session.cooldownRemainingSec);
+      setAiUsed(payload.session.aiMessagesUsed);
       setSaveState("saved");
       setDirtyMap({});
+
+      try {
+        const aiHistory = await apiFetch<{
+          aiMessagesUsed: number;
+          messages: AiChatMessage[];
+        }>(`/api/sessions/${sessionId}/ai/messages`);
+        setAiUsed(aiHistory.aiMessagesUsed);
+        setAiMessages(aiHistory.messages);
+      } catch {
+        // Ignore transient AI history fetch failure
+      }
 
       if (payload.latestRun?.testResults) {
         applyLatestTestResults(payload.latestRun.testResults);
@@ -313,6 +342,48 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
       terminalApiRef.current?.writeLine(
         `\x1b[31mSubmit failed:\x1b[0m ${err instanceof Error ? err.message : "Retry submit"}`
       );
+    }
+  };
+
+  const handleSendAi = async () => {
+    const trimmed = aiInput.trim();
+    if (!trimmed || aiSending || !data) return;
+    setAiError(null);
+    setAiSending(true);
+
+    try {
+      // Flush pending autosave edits first so AI sees the candidate's latest saved code
+      await flushChanges();
+
+      const optimisticUser: AiChatMessage = {
+        id: `tmp-u-${Date.now()}`,
+        sender: "USER",
+        content: trimmed,
+        attachedFiles: aiAttachedFiles,
+        policyAction: null,
+        citations: [],
+      };
+      setAiMessages((prev) => [...prev, optimisticUser]);
+      setAiInput("");
+
+      const res = await apiFetch<{
+        aiMessagesUsed: number;
+        message: AiChatMessage;
+      }>(`/api/sessions/${sessionId}/ai/messages`, {
+        method: "POST",
+        body: JSON.stringify({
+          message: trimmed,
+          attachedFiles: aiAttachedFiles,
+          activeFilePath: activePath,
+        }),
+      });
+
+      setAiUsed(res.aiMessagesUsed);
+      setAiMessages((prev) => [...prev, res.message]);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "AI Tutor request failed");
+    } finally {
+      setAiSending(false);
     }
   };
 
@@ -616,6 +687,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               filePath={activeFile.path}
               value={activeFile.content}
               readOnly={readOnly}
+              jumpToLine={jumpToLine}
               onChange={handleCodeChange}
               onSaveShortcut={() => void flushChanges()}
             />
@@ -651,31 +723,151 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 AI Assistant
               </span>
               <span className="font-mono text-[11px] text-zinc-500">
-                {data.session.aiQuota - data.session.aiMessagesUsed}/{data.session.aiQuota} left
+                {Math.max(0, data.session.aiQuota - aiUsed)}/{data.session.aiQuota} left
               </span>
             </div>
 
-            <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-zinc-500">
-              AI Repository Tutor (Gemini + pgvector RAG + Call-Graph) activates in Milestone 4.
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
+              {aiMessages.length === 0 && (
+                <div className="rounded-lg border border-dashed border-[#18221D] bg-[#07090B] p-3 text-zinc-400">
+                  Ask how a module works, where a function is called, or what a test checks.
+                  Attach any file below to focus the tutor.
+                </div>
+              )}
+
+              {aiMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`rounded-lg border p-2.5 leading-relaxed ${
+                    msg.sender === "USER"
+                      ? "border-[#18221D] bg-[#12181D] text-zinc-200"
+                      : msg.policyAction === "REFUSED" || msg.policyAction === "HINT_DOWNGRADED"
+                        ? "border-amber-500/30 bg-amber-500/5 text-zinc-200"
+                        : "border-emerald-500/20 bg-[#07090B] text-zinc-300"
+                  }`}
+                >
+                  {msg.attachedFiles && msg.attachedFiles.length > 0 && (
+                    <div className="mb-1.5 flex flex-wrap gap-1">
+                      {msg.attachedFiles.map((path) => (
+                        <span
+                          key={path}
+                          className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                        >
+                          @{path.split("/").pop()}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {(msg.policyAction === "HINT_DOWNGRADED" || msg.policyAction === "REFUSED") && (
+                    <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-amber-400">
+                      {msg.policyAction === "REFUSED" ? "Policy Refusal" : "Guided Hint Only"}
+                    </div>
+                  )}
+
+                  <p className="whitespace-pre-wrap">{msg.content}</p>
+
+                  {msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {msg.citations.map((cit, idx) => (
+                        <button
+                          key={`${cit.filePath}:${cit.startLine}:${idx}`}
+                          type="button"
+                          onClick={() => {
+                            if (!openTabs.includes(cit.filePath)) {
+                              setOpenTabs((t) => [...t, cit.filePath]);
+                            }
+                            setActivePath(cit.filePath);
+                            setJumpToLine({ line: cit.startLine, seq: Date.now() });
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10.5px] text-emerald-300 transition hover:bg-emerald-500/20"
+                        >
+                          {cit.filePath.split("/").pop()}:L{cit.startLine}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
 
-            <div className="border-t border-[#18221D] p-2.5 opacity-60">
+            <div className="border-t border-[#18221D] p-2.5">
+              {aiError && (
+                <div className="mb-2 rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">
+                  {aiError}
+                </div>
+              )}
+
+              {aiAttachedFiles.length > 0 && (
+                <div className="mb-1.5 flex flex-wrap gap-1">
+                  {aiAttachedFiles.map((fPath) => (
+                    <span
+                      key={fPath}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                    >
+                      @{fPath.split("/").pop()}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAiAttachedFiles((prev) => prev.filter((p) => p !== fPath))
+                        }
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="mb-1.5 flex items-center gap-1.5">
                 <Paperclip className="h-3 w-3 text-zinc-500" />
-                <span className="font-mono text-[11px] text-zinc-400">Attach file (M4)</span>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val && !aiAttachedFiles.includes(val) && aiAttachedFiles.length < 5) {
+                      setAiAttachedFiles((prev) => [...prev, val]);
+                    }
+                  }}
+                  className="w-full rounded border border-[#18221D] bg-[#07090B] px-2 py-1 font-mono text-[11px] text-zinc-300 outline-none focus:border-emerald-500"
+                >
+                  <option value="">Attach file (active file auto-included)</option>
+                  {files
+                    .filter((f) => !f.path.startsWith("test/"))
+                    .map((f) => (
+                      <option key={f.path} value={f.path}>
+                        {f.path}
+                      </option>
+                    ))}
+                </select>
               </div>
+
               <div className="flex gap-1.5">
                 <input
-                  disabled
-                  placeholder="Available in Milestone 4..."
-                  className="flex-1 rounded-lg border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs text-zinc-500"
+                  value={aiInput}
+                  disabled={aiSending || aiUsed >= data.session.aiQuota}
+                  onChange={(e) => setAiInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleSendAi();
+                  }}
+                  placeholder={
+                    aiUsed >= data.session.aiQuota
+                      ? "AI message quota reached"
+                      : "Ask about call flow, code, or tests..."
+                  }
+                  className="flex-1 rounded-lg border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-emerald-500 disabled:opacity-50"
                 />
                 <button
                   type="button"
-                  disabled
-                  className="rounded-lg bg-emerald-500/40 px-2.5 py-1.5 text-zinc-950"
+                  disabled={aiSending || aiUsed >= data.session.aiQuota || !aiInput.trim()}
+                  onClick={() => void handleSendAi()}
+                  className="rounded-lg bg-emerald-500 px-2.5 py-1.5 text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
                 >
-                  <Send className="h-3.5 w-3.5" />
+                  {aiSending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </div>
             </div>

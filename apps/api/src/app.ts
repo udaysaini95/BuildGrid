@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { AppError } from "./lib/errors.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
+import { aiTutorRoutes } from "./modules/ai-tutor/aiTutor.routes.js";
 import { assessmentsRoutes } from "./modules/assessments/assessments.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { evaluationRoutes } from "./modules/evaluation/evaluation.routes.js";
@@ -94,6 +95,7 @@ export async function buildApp() {
   await app.register(assessmentsRoutes);
   await app.register(sessionsRoutes);
   await app.register(evaluationRoutes);
+  await app.register(aiTutorRoutes);
 
   return app;
 }

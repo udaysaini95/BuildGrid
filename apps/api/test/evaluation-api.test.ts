@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import test from "node:test";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
@@ -6,7 +7,7 @@ import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
 
-test("Evaluation API: Run Tests 20s cooldown, idempotent Submit, SSE snapshot, and Result access", async (t) => {
+test("Evaluation API: Run Tests 20s cooldown, in-flight lock, idempotent Submit, and IDOR access", async (t) => {
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
   const app = await buildApp();
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
@@ -44,40 +45,55 @@ test("Evaluation API: Run Tests 20s cooldown, idempotent Submit, SSE snapshot, a
   assert.equal(startRes.statusCode, 201);
   const { sessionId } = startRes.json() as { sessionId: string };
 
-  // 1. Trigger Run Tests -> 202 QUEUED
-  const run1 = await app.inject({
+  // 1. Deterministic 20s cooldown test (without racing any background worker)
+  await prisma.assessmentSession.update({
+    where: { id: sessionId },
+    data: { lastRunAt: new Date() },
+  });
+
+  const cooldownRes = await app.inject({
     method: "POST",
     url: `/api/sessions/${sessionId}/runs`,
     headers: { Authorization: `Bearer ${token}` },
   });
-  assert.equal(run1.statusCode, 202);
-  const { evaluationRunId: runId1 } = run1.json() as { evaluationRunId: string };
+  assert.equal(cooldownRes.statusCode, 429, cooldownRes.body);
 
-  // 2. Immediate second Run Tests fails (either 409 RUN_IN_PROGRESS or 429 COOLDOWN_ACTIVE)
-  const run2 = await app.inject({
+  // 2. Deterministic in-flight run guard (409 RUN_IN_PROGRESS)
+  const snap = await prisma.workspaceSnapshot.create({
+    data: {
+      sessionId,
+      digest: crypto.randomBytes(16).toString("hex"),
+      modifiedFiles: {},
+      deletedFiles: [],
+    },
+  });
+  const inflightRun = await prisma.evaluationRun.create({
+    data: {
+      sessionId,
+      snapshotId: snap.id,
+      evalType: "VISIBLE_RUN",
+      idempotencyKey: `inflight-${sessionId}`,
+      status: "EXECUTING",
+      totalCount: 5,
+    },
+  });
+
+  const inFlightRes = await app.inject({
     method: "POST",
     url: `/api/sessions/${sessionId}/runs`,
     headers: { Authorization: `Bearer ${token}` },
   });
-  assert.ok(run2.statusCode === 409 || run2.statusCode === 429);
+  assert.equal(inFlightRes.statusCode, 409, inFlightRes.body);
 
-  // Simulate run1 finishing so we specifically verify 429 COOLDOWN_ACTIVE
   await prisma.evaluationRun.update({
-    where: { id: runId1 },
+    where: { id: inflightRun.id },
     data: { status: "FAILED_TESTS", finishedAt: new Date() },
   });
-
-  const runCooldown = await app.inject({
-    method: "POST",
-    url: `/api/sessions/${sessionId}/runs`,
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  assert.equal(runCooldown.statusCode, 429);
 
   // 3. IDOR check on evaluation run
   const idorRun = await app.inject({
     method: "GET",
-    url: `/api/evaluation-runs/${runId1}`,
+    url: `/api/evaluation-runs/${inflightRun.id}`,
     headers: { Authorization: `Bearer ${otherToken}` },
   });
   assert.equal(idorRun.statusCode, 403);
@@ -101,7 +117,4 @@ test("Evaluation API: Run Tests 20s cooldown, idempotent Submit, SSE snapshot, a
   const sub2Body = sub2.json() as { evaluationRunId: string; alreadySubmitted: boolean };
   assert.equal(sub2Body.alreadySubmitted, true);
   assert.equal(sub2Body.evaluationRunId, sub1Body.evaluationRunId);
-
-  // Clean up test queued BullMQ jobs
-  await evaluationQueue.obliterate({ force: true }).catch(() => {});
 });
