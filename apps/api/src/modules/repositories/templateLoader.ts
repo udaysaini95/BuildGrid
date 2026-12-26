@@ -33,6 +33,122 @@ export async function loadTemplateManifest(templateDir: string): Promise<BuildGr
   return BuildGridManifestSchema.parse(JSON.parse(raw));
 }
 
+function slugifyRepoName(raw: string): string {
+  const clean = raw
+    .toLowerCase()
+    .replace(/\.git$/i, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return clean.length >= 2 ? clean : `repo-${Date.now()}`;
+}
+
+function extractTestTitles(files: Record<string, string>) {
+  const found: Array<{ id: string; title: string; briefSummary: string }> = [];
+  const seen = new Set<string>();
+  const testCallRe = /\b(?:it|test)\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\]){3,140})\1/g;
+
+  for (const [filePath, content] of Object.entries(files)) {
+    const isTest =
+      filePath.startsWith("test/") ||
+      filePath.startsWith("tests/") ||
+      /\.test\.[cm]?[jt]sx?$/.test(filePath);
+    if (!isTest) continue;
+
+    for (const m of content.matchAll(testCallRe)) {
+      const title = m[2]!.trim();
+      if (!seen.has(title)) {
+        seen.add(title);
+        found.push({
+          id: `t-${found.length + 1}`,
+          title,
+          briefSummary: `Public test check from ${filePath}: ${title}`,
+        });
+      }
+      if (found.length >= 20) return found;
+    }
+  }
+
+  if (found.length === 0) {
+    found.push({
+      id: "suite-pass",
+      title: "Repository test suite passes",
+      briefSummary: "Verifies the repository's configured npm test suite exits cleanly.",
+    });
+  }
+  return found;
+}
+
+export async function loadOrSynthesizeManifest(
+  repoDir: string,
+  options: { gitUrl?: string; titleOverride?: string; difficultyOverride?: "EASY" | "MEDIUM" | "HARD" } = {}
+): Promise<{ manifest: BuildGridManifest; synthesized: boolean }> {
+  try {
+    const manifest = await loadTemplateManifest(repoDir);
+    return { manifest, synthesized: false };
+  } catch {
+    // Fallback for standard GitHub Node/Express repositories without buildgrid.json
+  }
+
+  const fullDir = resolveTemplatePath(repoDir);
+  let pkg: {
+    name?: string;
+    description?: string;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    scripts?: Record<string, string>;
+  } | null = null;
+
+  try {
+    pkg = JSON.parse(await fs.readFile(path.join(fullDir, "package.json"), "utf8"));
+  } catch {
+    throw new Error("Repository must contain a valid buildgrid.json or package.json");
+  }
+
+  const allFiles = await readTemplateFiles(fullDir);
+  const urlBase = options.gitUrl
+    ? options.gitUrl.replace(/\/+$/, "").split("/").pop() ?? "imported-repo"
+    : pkg?.name ?? "imported-repo";
+
+  const slug = slugifyRepoName(urlBase);
+  const title = (options.titleOverride || pkg?.name || slug).slice(0, 160);
+  const rawDesc =
+    pkg?.description?.trim() ||
+    `Imported repository assessment for ${title}. Inspect source files, pass the test suite, and submit.`;
+  const description = rawDesc.length >= 10 ? rawDesc.slice(0, 2000) : `${rawDesc} (repository task)`;
+
+  const deps = { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
+  const tags: string[] = ["Node.js"];
+  if (deps.express) tags.push("Express");
+  if (deps.mongoose || deps.mongodb || deps["mongodb-memory-server"]) tags.push("MongoDB");
+  if (deps.react || deps.next) tags.push("React");
+  if (deps.typescript) tags.push("TypeScript");
+  if (deps.vitest || deps.jest) tags.push(deps.vitest ? "Vitest" : "Jest");
+
+  const hasBackend = Object.keys(allFiles).some((p) => p.startsWith("backend/"));
+  const hasSrc = Object.keys(allFiles).some((p) => p.startsWith("src/"));
+  const hasFrontend = Object.keys(allFiles).some((p) => p.startsWith("frontend/"));
+
+  const lockedPaths = ["test/**", "tests/**", "package.json", "package-lock.json", "buildgrid.json"];
+  if (hasFrontend) lockedPaths.push("frontend/**");
+
+  const creatableRoots = hasBackend ? ["backend/**"] : hasSrc ? ["src/**"] : ["src/**", "backend/**"];
+
+  const manifest = BuildGridManifestSchema.parse({
+    slug,
+    title: title.length >= 3 ? title : `Repo ${slug}`,
+    description,
+    difficulty: options.difficultyOverride ?? "MEDIUM",
+    stackTags: tags.slice(0, 12),
+    lockedPaths,
+    creatableRoots,
+    testCommand: pkg?.scripts?.test ? "npm test" : "npx vitest run",
+    testCases: extractTestTitles(allFiles),
+  });
+
+  return { manifest, synthesized: true };
+}
+
 async function walkDir(
   baseDir: string,
   relPrefix: string,

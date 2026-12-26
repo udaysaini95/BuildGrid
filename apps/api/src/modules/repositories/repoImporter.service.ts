@@ -7,7 +7,11 @@ import type { AdminImportRepositoryInput, BuildGridManifest } from "@buildgrid/s
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { indexRepositoryVersion } from "../ai-tutor/repoIndexer.service.js";
-import { loadTemplateManifest, resolveTemplatePath } from "./templateLoader.js";
+import {
+  loadOrSynthesizeManifest,
+  loadTemplateManifest,
+  resolveTemplatePath,
+} from "./templateLoader.js";
 
 export interface SeedTemplateResult {
   repositoryVersionId: string;
@@ -24,6 +28,7 @@ export interface AdminImportResult extends SeedTemplateResult {
   indexStatus: string;
   chunksCount: number;
   edgesCount: number;
+  synthesizedManifest: boolean;
 }
 
 function runGit(args: string[]): Promise<{ stdout: string; stderr: string }> {
@@ -220,6 +225,7 @@ export async function importRepositorySource(
   let gitUrl: string | null = null;
   let commitSha: string;
   let baseImageRef: string;
+  let synthesizedManifest = false;
 
   if (input.sourceType === "LOCAL_TEMPLATE") {
     templateDir = `templates/${input.templateSlug}`;
@@ -242,29 +248,43 @@ export async function importRepositorySource(
     baseImageRef =
       input.baseImageRef ?? `buildgrid-sandbox-${input.templateSlug}:local`;
   } else {
-    gitUrl = input.gitUrl;
-    commitSha = input.commitSha;
+    gitUrl = input.gitUrl.replace(/\/+$/, "");
     const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "bg-git-import-"));
     try {
       const cloneDir = path.join(tempRoot, "repo");
-      await runGit(["clone", "--no-checkout", "--depth", "1", input.gitUrl, cloneDir]);
-      try {
-        await runGit(["-C", cloneDir, "checkout", input.commitSha]);
-      } catch {
-        // Fallback if shallow clone omitted target commit; fetch full history for pinned SHA
-        await runGit(["-C", cloneDir, "fetch", "--unshallow"]);
-        await runGit(["-C", cloneDir, "checkout", input.commitSha]);
+      if (input.commitSha) {
+        await runGit(["clone", "--no-checkout", "--depth", "1", gitUrl, cloneDir]);
+        try {
+          await runGit(["-C", cloneDir, "checkout", input.commitSha]);
+        } catch {
+          await runGit(["-C", cloneDir, "fetch", "--unshallow"]);
+          await runGit(["-C", cloneDir, "checkout", input.commitSha]);
+        }
+        commitSha = input.commitSha;
+      } else {
+        const cloneArgs = ["clone", "--depth", "1"];
+        if (input.branch) {
+          cloneArgs.push("--branch", input.branch);
+        }
+        cloneArgs.push(gitUrl, cloneDir);
+        await runGit(cloneArgs);
+        const rev = await runGit(["-C", cloneDir, "rev-parse", "HEAD"]);
+        commitSha = rev.stdout.trim();
       }
 
       try {
-        manifest = await loadTemplateManifest(cloneDir);
+        const loaded = await loadOrSynthesizeManifest(cloneDir, {
+          gitUrl,
+          titleOverride: input.titleOverride,
+          difficultyOverride: input.difficultyOverride,
+        });
+        manifest = loaded.manifest;
+        synthesizedManifest = loaded.synthesized;
       } catch (err) {
         throw new AppError(
           400,
           "INVALID_REPOSITORY",
-          `Cloned repository missing valid buildgrid.json: ${
-            err instanceof Error ? err.message : "unknown error"
-          }`
+          `Repository import failed: ${err instanceof Error ? err.message : "unknown error"}`
         );
       }
 
@@ -307,5 +327,6 @@ export async function importRepositorySource(
     indexStatus: refreshedRepo?.indexStatus ?? "READY",
     chunksCount: indexResult.chunksCount,
     edgesCount: indexResult.edgesCount,
+    synthesizedManifest,
   };
 }

@@ -1,17 +1,6 @@
 "use client";
 
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  Lock,
-  Play,
-  ShieldCheck,
-} from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Loader2, Play } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -101,7 +90,7 @@ export default function AssessmentBriefPage() {
   if (loading || authLoading) {
     return (
       <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
+        <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
       </div>
     );
   }
@@ -109,7 +98,7 @@ export default function AssessmentBriefPage() {
   if (!assessment) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-12">
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-300">
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
           {error ?? "Assessment not found"}
         </div>
       </main>
@@ -121,62 +110,47 @@ export default function AssessmentBriefPage() {
   const attemptsExhausted = !activeAttempt && attemptsUsed >= assessment.maxAttempts;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+    <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
       <Link
         href="/assessments"
-        className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition hover:text-emerald-400"
+        className="mb-5 inline-flex items-center gap-1.5 text-xs text-zinc-400 transition hover:text-zinc-200"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        Back to Assessments
+        Assessments
       </Link>
 
-      <div className="rounded-2xl border border-[#18221D] bg-[#0D1114] p-7">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-                {assessment.difficulty}
-              </span>
-              <span className="font-mono text-xs text-zinc-500">
-                {assessment.testCases.length} public test cases
-              </span>
+      <div className="rounded-lg border border-[#202328] bg-[#101114] p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#202328] pb-5">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-500">
+              <span className="text-emerald-400">{assessment.difficulty}</span>
+              <span>·</span>
+              <span>{assessment.stackTags.join(" / ")}</span>
             </div>
-            <h1 className="mt-2.5 text-2xl font-bold text-zinc-100">{assessment.title}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-              {assessment.description}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {assessment.stackTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md border border-[#18221D] bg-[#07090B] px-2.5 py-0.5 font-mono text-xs text-zinc-300"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
+            <h1 className="mt-1.5 text-xl font-semibold text-zinc-100">{assessment.title}</h1>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">{assessment.description}</p>
           </div>
 
           <div className="shrink-0">
             {!user ? (
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
               >
                 Sign in to Start
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             ) : (
               <button
                 type="button"
                 disabled={starting || attemptsExhausted}
                 onClick={() => void handleStartOrResume()}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {starting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Play className="h-4 w-4" />
+                  <Play className="h-3.5 w-3.5" />
                 )}
                 {activeAttempt
                   ? `Resume Attempt #${activeAttempt.attemptNumber}`
@@ -189,70 +163,46 @@ export default function AssessmentBriefPage() {
         </div>
 
         {error && (
-          <div className="mt-5 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+          <div className="mt-4 flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-[#18221D] bg-[#07090B] p-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
-              <Clock className="h-3.5 w-3.5" />
-              {Math.round(assessment.durationSec / 60)}-Minute Auto-Submit
-            </div>
-            <p className="mt-1.5 text-xs text-zinc-400">
-              Timer starts on click and auto-submits your saved code at 00:00.
-            </p>
+        <dl className="mt-5 grid gap-4 border-b border-[#202328] pb-5 font-mono text-xs sm:grid-cols-4">
+          <div>
+            <dt className="text-[11px] text-zinc-500">Time Limit</dt>
+            <dd className="mt-0.5 text-zinc-200">
+              {Math.round(assessment.durationSec / 60)} min (auto-submit)
+            </dd>
           </div>
-          <div className="rounded-xl border border-[#18221D] bg-[#07090B] p-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Unlimited Runs ({assessment.runCooldownSec}s cooldown)
-            </div>
-            <p className="mt-1.5 text-xs text-zinc-400">
-              Solve tests in any order. Max {assessment.maxAttempts} attempts per challenge.
-            </p>
+          <div>
+            <dt className="text-[11px] text-zinc-500">Runs & Attempts</dt>
+            <dd className="mt-0.5 text-zinc-200">
+              {assessment.runCooldownSec}s cooldown · {attemptsUsed}/{assessment.maxAttempts} used
+            </dd>
           </div>
-          <div className="rounded-xl border border-[#18221D] bg-[#07090B] p-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
-              <Lock className="h-3.5 w-3.5" />
-              Locked Test Harness
-            </div>
-            <p className="mt-1.5 text-xs text-zinc-400">
-              <code className="text-zinc-300">{assessment.lockedPaths.join(", ")}</code> stay
-              read-only. Create new files inside{" "}
-              <code className="text-zinc-300">{assessment.creatableRoots.join(", ")}</code>.
-            </p>
+          <div>
+            <dt className="text-[11px] text-zinc-500">Creatable Roots</dt>
+            <dd className="mt-0.5 text-zinc-200">{assessment.creatableRoots.join(", ")}</dd>
           </div>
-          <div className="rounded-xl border border-[#18221D] bg-[#07090B] p-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
-              <Bot className="h-3.5 w-3.5" />
-              Guarded AI Tutor ({assessment.aiQuota} msgs)
-            </div>
-            <p className="mt-1.5 text-xs text-zinc-400">
-              Explains flows, test briefs, and attached files without giving away patches.
-            </p>
+          <div>
+            <dt className="text-[11px] text-zinc-500">AI Quota</dt>
+            <dd className="mt-0.5 text-zinc-200">{assessment.aiQuota} messages</dd>
           </div>
-        </div>
+        </dl>
 
-        <div className="mt-8">
-          <h2 className="mb-3 text-sm font-semibold text-zinc-100">
+        <div className="mt-5">
+          <h2 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
             Public Test Cases ({assessment.testCases.length})
           </h2>
-          <div className="space-y-2.5">
+          <div className="divide-y divide-[#202328] rounded-md border border-[#202328] bg-[#09090b]">
             {assessment.testCases.map((tc, idx) => (
-              <div
-                key={tc.id}
-                className="flex items-start gap-3 rounded-xl border border-[#18221D] bg-[#07090B] p-4"
-              >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500/80" />
-                <div>
-                  <div className="text-sm font-medium text-zinc-200">
-                    {idx + 1}. {tc.title}
-                  </div>
-                  <p className="mt-0.5 text-xs text-zinc-400">{tc.briefSummary}</p>
+              <div key={tc.id} className="px-4 py-3">
+                <div className="text-xs font-medium text-zinc-200">
+                  {idx + 1}. {tc.title}
                 </div>
+                <p className="mt-0.5 text-xs text-zinc-500">{tc.briefSummary}</p>
               </div>
             ))}
           </div>

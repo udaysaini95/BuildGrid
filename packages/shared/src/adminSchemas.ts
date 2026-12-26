@@ -22,13 +22,24 @@ export const AdminImportRepositorySchema = z.discriminatedUnion("sourceType", [
     sourceType: z.literal("GIT"),
     gitUrl: z
       .string()
+      .trim()
       .url()
       .refine((url) => url.startsWith("https://"), {
         message: "Git repository URL must use https://",
       }),
+    branch: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9._/-]{1,80}$/, "Invalid branch or ref name")
+      .optional(),
     commitSha: z
       .string()
-      .regex(/^[0-9a-fA-F]{7,40}$/, "Commit SHA must be a 7-40 character hex hash"),
+      .trim()
+      .regex(/^[0-9a-fA-F]{7,40}$/, "Commit SHA must be a 7-40 character hex hash")
+      .optional()
+      .or(z.literal("").transform(() => undefined)),
+    titleOverride: z.string().trim().min(3).max(160).optional(),
+    difficultyOverride: z.enum(["EASY", "MEDIUM", "HARD"]).optional(),
     baseImageRef: z.string().min(3).max(160).optional(),
     publish: z.boolean().optional().default(false),
   }),

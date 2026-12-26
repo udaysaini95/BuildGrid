@@ -1,5 +1,5 @@
 import { type AiIntent, AiIntentSchema } from "@buildgrid/shared";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 
@@ -18,6 +18,7 @@ export interface AiModelProvider {
 
 function mapGeminiError(err: unknown): never {
   const msg = err instanceof Error ? err.message : String(err);
+  console.error("[gemini-error]", msg);
   if (msg.includes("429") || msg.toLowerCase().includes("resource_exhausted") || msg.toLowerCase().includes("quota")) {
     throw new AppError(
       429,
@@ -129,7 +130,10 @@ Categories:
           config: {
             systemInstruction: systemPrompt,
             temperature: 0.3,
-            maxOutputTokens: 900,
+            maxOutputTokens: 1600,
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+            },
           },
         });
 

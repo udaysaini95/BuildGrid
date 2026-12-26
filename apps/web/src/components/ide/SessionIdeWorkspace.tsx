@@ -486,6 +486,8 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
       setAiUsed(res.aiMessagesUsed);
       setAiMessages((prev) => [...prev, res.message]);
     } catch (err) {
+      setAiMessages((prev) => prev.filter((m) => !m.id.startsWith("tmp-u-")));
+      setAiInput(trimmed);
       setAiError(err instanceof Error ? err.message : "AI Tutor request failed");
     } finally {
       setAiSending(false);
@@ -538,50 +540,48 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   };
 
   const handleTerminalCommand = useCallback(
-    (cmd: string, write: (out: string) => void) => {
-      void (async () => {
-        try {
-          await flushChanges();
-          const res = await apiFetch<{
-            exitCode: number;
-            output: string;
-            triggerRun?: boolean;
-            evaluationRunId?: string;
-          }>(`/api/sessions/${sessionId}/terminal/exec`, {
-            method: "POST",
-            body: JSON.stringify({ command: cmd }),
-          });
-          write(res.output);
-          if (res.triggerRun && res.evaluationRunId) {
-            setCooldownLeft(data?.session.runCooldownSec ?? 20);
-            void attachRunStream(res.evaluationRunId);
-          }
-        } catch (err) {
-          write(err instanceof Error ? err.message : "Terminal execution failed");
+    async (cmd: string, write: (out: string) => void) => {
+      try {
+        await flushChanges();
+        const res = await apiFetch<{
+          exitCode: number;
+          output: string;
+          triggerRun?: boolean;
+          evaluationRunId?: string;
+        }>(`/api/sessions/${sessionId}/terminal/exec`, {
+          method: "POST",
+          body: JSON.stringify({ command: cmd }),
+        });
+        write(res.output);
+        if (res.triggerRun && res.evaluationRunId) {
+          setCooldownLeft(data?.session.runCooldownSec ?? 20);
+          void attachRunStream(res.evaluationRunId);
         }
-      })();
+      } catch (err) {
+        write(err instanceof Error ? err.message : "Terminal execution failed");
+      }
     },
     [apiFetch, attachRunStream, data?.session.runCooldownSec, flushChanges, sessionId]
   );
 
   if (authLoading || (!data && !loadError)) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#07090B]">
-        <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
+      <div className="flex h-screen items-center justify-center bg-[#09090b]">
+        <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
       </div>
     );
   }
 
   if (loadError || !data) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#07090B] p-6">
-        <div className="max-w-md rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-300">
-          <div className="mb-2 flex items-center gap-2 font-semibold">
+      <div className="flex h-screen items-center justify-center bg-[#09090b] p-6">
+        <div className="max-w-md rounded-lg border border-rose-500/30 bg-rose-500/10 p-5 text-xs text-rose-300">
+          <div className="mb-1.5 flex items-center gap-2 font-medium">
             <AlertCircle className="h-4 w-4" />
             Unable to load workspace
           </div>
           <p>{loadError ?? "Session missing"}</p>
-          <Link href="/assessments" className="mt-4 inline-block text-emerald-400 underline">
+          <Link href="/assessments" className="mt-3 inline-block text-emerald-400 underline">
             Back to assessments
           </Link>
         </div>
@@ -602,67 +602,59 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   ).length;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#07090B] text-zinc-100">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#18221D] bg-[#0D1114] px-4">
-        <div className="flex items-center gap-3">
-          <Link href="/assessments" className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <Code2 className="h-3.5 w-3.5" />
-            </span>
-            <span className="text-sm font-semibold">
-              Build<span className="text-emerald-400">Grid</span>
-            </span>
+    <div className="flex h-screen flex-col overflow-hidden bg-[#09090b] text-zinc-100">
+      <header className="flex h-11 shrink-0 items-center justify-between border-b border-[#202328] bg-[#101114] px-4">
+        <div className="flex items-center gap-2.5 text-xs">
+          <Link href="/assessments" className="flex items-center gap-2 font-semibold text-zinc-100">
+            <span className="inline-block h-2 w-2 rounded-sm bg-emerald-500" />
+            <span>BuildGrid</span>
           </Link>
-          <span className="text-xs text-zinc-500">/</span>
-          <span className="text-xs font-medium text-zinc-300">{data.assessment.title}</span>
+          <span className="text-zinc-600">/</span>
+          <span className="font-medium text-zinc-300">{data.assessment.title}</span>
         </div>
 
-        <div className="flex items-center gap-2.5 font-mono text-xs">
-          <span className="rounded-full border border-[#18221D] bg-[#07090B] px-2.5 py-1 text-zinc-400">
+        <div className="flex items-center gap-4 font-mono text-[11px]">
+          <span className="text-zinc-500">
             Attempt {data.session.attemptNumber}/{data.session.maxAttempts}
           </span>
           <span
-            className={`rounded-full border px-2.5 py-1 ${
+            className={
               saveState === "conflict" || saveState === "error"
-                ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                ? "text-rose-400"
                 : saveState === "saving"
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                  : "border-[#18221D] bg-[#07090B] text-zinc-400"
-            }`}
+                  ? "text-amber-400"
+                  : "text-zinc-500"
+            }
           >
             {saveState === "saving"
               ? "Saving..."
               : saveState === "conflict"
-                ? "Conflict (Reload)"
+                ? "Conflict (reload)"
                 : saveState === "error"
-                  ? "Save Failed"
-                  : `Saved (rev ${revision})`}
+                  ? "Save error"
+                  : `Saved · r${revision}`}
           </span>
           <span
-            className={`rounded-full border px-2.5 py-1 ${
-              isRunningTests
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                : cooldownLeft > 0
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                  : "border-[#18221D] bg-[#07090B] text-emerald-400"
-            }`}
+            className={
+              isRunningTests || cooldownLeft > 0 ? "text-amber-400" : "text-emerald-400"
+            }
           >
             {isRunningTests
               ? `${runPhase ?? "RUNNING"}...`
               : cooldownLeft > 0
                 ? `Cooldown ${cooldownLeft}s`
-                : "Run Ready"}
+                : "Ready"}
           </span>
           <span
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+            className={`flex items-center gap-1.5 rounded border px-2 py-0.5 tabular-nums ${
               secondsLeft < 60
                 ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
                 : secondsLeft < 300
                   ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-[#202328] bg-[#09090b] text-zinc-200"
             }`}
           >
-            <Clock className="h-3 w-3" />
+            <Clock className="h-3 w-3 text-zinc-400" />
             {mins}:{secs}
           </span>
         </div>
@@ -670,23 +662,23 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
 
       <div className="flex min-h-0 flex-1">
         {/* Explorer */}
-        <aside className="flex w-64 shrink-0 flex-col border-r border-[#18221D] bg-[#0D1114]">
-          <div className="flex items-center justify-between border-b border-[#18221D] px-3 py-2">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Explorer
+        <aside className="flex w-60 shrink-0 flex-col border-r border-[#202328] bg-[#101114]">
+          <div className="flex items-center justify-between border-b border-[#202328] px-3 py-2">
+            <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              Files
             </span>
             <button
               type="button"
               onClick={() => setNewFileInput("backend/")}
-              title="Create new file inside backend/"
-              className="rounded p-1 text-zinc-400 transition hover:bg-[#12181D] hover:text-emerald-400"
+              title="New file in backend/"
+              className="rounded p-1 text-zinc-400 transition hover:bg-[#16181d] hover:text-zinc-200"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {newFileInput !== null && (
-            <div className="border-b border-[#18221D] p-2">
+            <div className="border-b border-[#202328] p-2">
               <input
                 autoFocus
                 value={newFileInput}
@@ -696,14 +688,14 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   if (e.key === "Escape") setNewFileInput(null);
                 }}
                 placeholder="backend/utils/helper.js"
-                className="w-full rounded border border-emerald-500/50 bg-[#07090B] px-2 py-1 font-mono text-xs text-zinc-100 outline-none"
+                className="w-full rounded border border-emerald-500/50 bg-[#09090b] px-2 py-1 font-mono text-xs text-zinc-100 outline-none"
               />
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto p-2 font-mono text-xs">
-            <div className="mb-1 flex items-center gap-1.5 px-1.5 py-1 text-zinc-400">
-              <Folder className="h-3.5 w-3.5 text-emerald-500/70" />
+          <div className="flex-1 overflow-y-auto p-1.5 font-mono text-xs">
+            <div className="mb-1 flex items-center gap-1.5 px-2 py-1 text-[11px] text-zinc-500">
+              <Folder className="h-3.5 w-3.5" />
               <span>{data.assessment.slug}</span>
             </div>
             {files.map((f) => {
@@ -711,10 +703,10 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               return (
                 <div
                   key={f.path}
-                  className={`group flex items-center justify-between rounded-md px-2 py-1.5 transition ${
+                  className={`group flex items-center justify-between rounded px-2 py-1 transition ${
                     selected
-                      ? "bg-emerald-500/12 text-emerald-300"
-                      : "text-zinc-400 hover:bg-[#12181D] hover:text-zinc-200"
+                      ? "bg-[#16181d] text-emerald-300"
+                      : "text-zinc-400 hover:bg-[#16181d]/60 hover:text-zinc-200"
                   }`}
                 >
                   <button
@@ -729,7 +721,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                     <span className="truncate">{f.path}</span>
                   </button>
                   {f.locked ? (
-                    <Lock className="h-3 w-3 shrink-0 text-amber-400/70" />
+                    <Lock className="h-3 w-3 shrink-0 text-zinc-600" />
                   ) : f.isCustom ? (
                     <button
                       type="button"
@@ -751,30 +743,28 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
         {/* Center Editor + Terminal / Virtual Browser */}
         <section className="flex min-w-0 flex-1 flex-col">
           {data.assessment.hasPreviewSupport ? (
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#18221D] bg-[#0D1114] px-3">
-              <div className="inline-flex rounded-lg border border-[#18221D] bg-[#07090B] p-0.5 text-xs">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#202328] bg-[#101114] px-3">
+              <div className="inline-flex gap-3 text-xs">
                 <button
                   type="button"
                   onClick={() => setCenterMode("code")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
+                  className={`border-b-2 py-2 font-medium transition ${
                     centerMode === "code"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "border-emerald-500 text-zinc-100"
+                      : "border-transparent text-zinc-500 hover:text-zinc-300"
                   }`}
                 >
-                  <Code2 className="h-3.5 w-3.5" />
-                  Code / Terminal
+                  Code & Terminal
                 </button>
                 <button
                   type="button"
                   onClick={() => setCenterMode("preview")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 border-b-2 py-2 font-medium transition ${
                     centerMode === "preview"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "border-emerald-500 text-zinc-100"
+                      : "border-transparent text-zinc-500 hover:text-zinc-300"
                   }`}
                 >
-                  <Globe className="h-3.5 w-3.5" />
                   Virtual Browser
                   {previewState?.status === "RUNNING" ? (
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -782,26 +772,24 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 font-mono text-[11px]">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-500">
                 {previewSyncBadge && previewState?.status === "RUNNING" ? (
-                  <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-                    {previewSyncBadge}
-                  </span>
+                  <span className="text-emerald-400">{previewSyncBadge}</span>
                 ) : null}
                 {previewState?.status === "RUNNING" ? (
-                  <span className="text-zinc-400">
-                    Auto-sleep {String(Math.floor(previewIdleLeft / 60)).padStart(2, "0")}:
+                  <span>
+                    · idle {String(Math.floor(previewIdleLeft / 60)).padStart(2, "0")}:
                     {String(previewIdleLeft % 60).padStart(2, "0")}
                   </span>
                 ) : (
-                  <span className="text-zinc-500">Preview Sleeping</span>
+                  <span>Preview idle</span>
                 )}
               </div>
             </div>
           ) : null}
 
           <div className={centerMode === "code" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            <div className="flex h-9 shrink-0 items-center overflow-x-auto border-b border-[#18221D] bg-[#0D1114]">
+            <div className="flex h-8 shrink-0 items-center overflow-x-auto border-b border-[#202328] bg-[#101114]">
               {openTabs.map((tabPath) => {
                 const active = tabPath === activeFile.path;
                 const dirty = Boolean(dirtyMap[tabPath]);
@@ -809,10 +797,10 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   <div
                     key={tabPath}
                     onClick={() => setActivePath(tabPath)}
-                    className={`flex h-full cursor-pointer items-center gap-2 border-r border-[#18221D] px-3 font-mono text-xs transition ${
+                    className={`flex h-full cursor-pointer items-center gap-2 border-r border-[#202328] px-3 font-mono text-xs transition ${
                       active
-                        ? "border-t-2 border-t-emerald-400 bg-[#07090B] text-emerald-300"
-                        : "text-zinc-400 hover:bg-[#12181D]"
+                        ? "border-t-2 border-t-emerald-500 bg-[#09090b] text-zinc-100"
+                        : "text-zinc-500 hover:bg-[#16181d] hover:text-zinc-300"
                     }`}
                   >
                     <span>{tabPath.split("/").pop()}</span>
@@ -828,7 +816,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                             return next;
                           });
                         }}
-                        className="rounded p-0.5 opacity-60 hover:bg-[#18221D] hover:opacity-100"
+                        className="rounded p-0.5 opacity-60 hover:bg-[#202328] hover:opacity-100"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -849,14 +837,11 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               />
             </div>
 
-            <div className="flex h-52 shrink-0 flex-col border-t border-[#18221D] bg-[#07090B]">
-              <div className="flex items-center justify-between border-b border-[#18221D] bg-[#0D1114] px-3 py-1.5">
-                <span className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <div className="flex h-52 shrink-0 flex-col border-t border-[#202328] bg-[#09090b]">
+              <div className="flex items-center justify-between border-b border-[#202328] bg-[#101114] px-3 py-1">
+                <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                   <Terminal className="h-3 w-3 text-emerald-400" />
                   Terminal
-                </span>
-                <span className="font-mono text-[11px] text-zinc-500">
-                  Isolated Docker + MongoDB sandbox runner
                 </span>
               </div>
               <div className="min-h-0 flex-1">
@@ -871,14 +856,14 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
           </div>
 
           {data.assessment.hasPreviewSupport && centerMode === "preview" ? (
-            <div className="flex min-h-0 flex-1 flex-col bg-[#07090B]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#18221D] bg-[#0D1114] px-3 py-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#18221D] bg-[#07090B] px-3 py-1.5 font-mono text-xs text-zinc-400">
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <div className="flex min-h-0 flex-1 flex-col bg-[#09090b]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#202328] bg-[#101114] px-3 py-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2 rounded border border-[#202328] bg-[#09090b] px-2.5 py-1 font-mono text-xs text-zinc-400">
+                  <Globe className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                   <span className="truncate">
                     {previewState?.status === "RUNNING" && previewState.previewUrl
                       ? previewState.previewUrl
-                      : `isolated-preview://${data.assessment.slug}.local/`}
+                      : `preview://${data.assessment.slug}`}
                   </span>
                 </div>
 
@@ -887,27 +872,27 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                     <button
                       type="button"
                       onClick={() => setIframeSeq((s) => s + 1)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs text-zinc-300 hover:border-emerald-500/40"
+                      className="inline-flex items-center gap-1 rounded border border-[#202328] px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700"
                     >
-                      <RefreshCw className="h-3.5 w-3.5" />
+                      <RefreshCw className="h-3 w-3" />
                       Reload
                     </button>
                     <button
                       type="button"
                       disabled={previewBusy !== null}
                       onClick={() => void handleResetPreviewDb()}
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded border border-[#202328] px-2.5 py-1 text-xs text-zinc-300 hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset Sample DB
+                      <RotateCcw className="h-3 w-3" />
+                      Reset DB
                     </button>
                     <button
                       type="button"
                       disabled={previewBusy !== null}
                       onClick={() => void handleSleepPreview()}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded border border-[#202328] px-2.5 py-1 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50"
                     >
-                      <Moon className="h-3.5 w-3.5" />
+                      <Moon className="h-3 w-3" />
                       Sleep
                     </button>
                   </div>
@@ -915,7 +900,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               </div>
 
               {previewError ? (
-                <div className="mx-4 mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <div className="mx-4 mt-3 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {previewError}
                 </div>
               ) : null}
@@ -926,39 +911,30 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                     key={`${previewState.previewToken}-${iframeSeq}`}
                     src={previewState.previewUrl}
                     sandbox="allow-scripts allow-forms allow-same-origin"
-                    title="BuildGrid Isolated Virtual Browser"
+                    title="BuildGrid Preview"
                     className="h-full w-full border-0 bg-[#080b0e]"
                   />
                 </div>
               ) : (
                 <div className="flex flex-1 items-center justify-center p-6">
-                  <div className="max-w-md rounded-2xl border border-[#18221D] bg-[#0D1114] p-7 text-center">
-                    <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-                      <Globe className="h-6 w-6" />
-                    </div>
-                    <h2 className="text-base font-semibold text-zinc-100">
-                      On-Demand Virtual Browser Preview
-                    </h2>
-                    <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                      Boots a private Express + MongoDB + UI sandbox synced to your latest editor
-                      files. Runs on an isolated origin, uses its own sample DB (separate from{" "}
-                      <code className="text-emerald-300">Run Tests</code>), and auto-sleeps after 10
-                      minutes of inactivity.
+                  <div className="max-w-sm rounded-lg border border-[#202328] bg-[#101114] p-6 text-center">
+                    <p className="text-sm font-medium text-zinc-200">Virtual Browser Sleeping</p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                      Starts an isolated app container synced to your latest edits with its own
+                      sample database.
                     </p>
                     <button
                       type="button"
                       disabled={previewBusy !== null}
                       onClick={() => void handleWakePreview()}
-                      className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
                     >
                       {previewBusy === "wake" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Play className="h-3.5 w-3.5" />
                       )}
-                      {previewBusy === "wake"
-                        ? "Booting Container & MongoDB (~4s)..."
-                        : "Boot Virtual Browser"}
+                      {previewBusy === "wake" ? "Booting..." : "Boot Preview"}
                     </button>
                   </div>
                 </div>
@@ -968,35 +944,34 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
         </section>
 
         {/* Right AI Assistant + Test Cases */}
-        <aside className="flex w-88 shrink-0 flex-col border-l border-[#18221D] bg-[#0D1114]">
-          <div className="flex min-h-0 flex-1 flex-col border-b border-[#18221D]">
-            <div className="flex items-center justify-between border-b border-[#18221D] px-3.5 py-2.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <Bot className="h-4 w-4 text-emerald-400" />
-                AI Assistant
+        <aside className="flex w-88 shrink-0 flex-col border-l border-[#202328] bg-[#101114]">
+          <div className="flex min-h-0 flex-1 flex-col border-b border-[#202328]">
+            <div className="flex items-center justify-between border-b border-[#202328] px-3 py-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                <Bot className="h-3.5 w-3.5 text-emerald-400" />
+                AI Tutor
               </span>
               <span className="font-mono text-[11px] text-zinc-500">
-                {Math.max(0, data.session.aiQuota - aiUsed)}/{data.session.aiQuota} left
+                {Math.max(0, data.session.aiQuota - aiUsed)}/{data.session.aiQuota}
               </span>
             </div>
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
               {aiMessages.length === 0 && (
-                <div className="rounded-lg border border-dashed border-[#18221D] bg-[#07090B] p-3 text-zinc-400">
-                  Ask how a module works, where a function is called, or what a test checks.
-                  Attach any file below to focus the tutor.
-                </div>
+                <p className="text-zinc-500">
+                  Ask how a function works, where a symbol is called, or what a test expects.
+                </p>
               )}
 
               {aiMessages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`rounded-lg border p-2.5 leading-relaxed ${
+                  className={`rounded-md border p-2.5 leading-relaxed ${
                     msg.sender === "USER"
-                      ? "border-[#18221D] bg-[#12181D] text-zinc-200"
+                      ? "border-[#202328] bg-[#16181d] text-zinc-200"
                       : msg.policyAction === "REFUSED" || msg.policyAction === "HINT_DOWNGRADED"
                         ? "border-amber-500/30 bg-amber-500/5 text-zinc-200"
-                        : "border-emerald-500/20 bg-[#07090B] text-zinc-300"
+                        : "border-[#202328] bg-[#09090b] text-zinc-300"
                   }`}
                 >
                   {msg.attachedFiles && msg.attachedFiles.length > 0 && (
@@ -1044,7 +1019,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               ))}
             </div>
 
-            <div className="border-t border-[#18221D] p-2.5">
+            <div className="border-t border-[#202328] p-2.5">
               {aiError && (
                 <div className="mb-2 rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">
                   {aiError}
@@ -1056,7 +1031,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   {aiAttachedFiles.map((fPath) => (
                     <span
                       key={fPath}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                      className="inline-flex items-center gap-1 rounded border border-[#202328] bg-[#09090b] px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
                     >
                       @{fPath.split("/").pop()}
                       <button
@@ -1082,9 +1057,9 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                       setAiAttachedFiles((prev) => [...prev, val]);
                     }
                   }}
-                  className="w-full rounded border border-[#18221D] bg-[#07090B] px-2 py-1 font-mono text-[11px] text-zinc-300 outline-none focus:border-emerald-500"
+                  className="w-full rounded border border-[#202328] bg-[#09090b] px-2 py-1 font-mono text-[11px] text-zinc-300 outline-none focus:border-emerald-500"
                 >
-                  <option value="">Attach file (active file auto-included)</option>
+                  <option value="">Attach file (active auto-included)</option>
                   {files
                     .filter((f) => !f.path.startsWith("test/"))
                     .map((f) => (
@@ -1105,16 +1080,16 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   }}
                   placeholder={
                     aiUsed >= data.session.aiQuota
-                      ? "AI message quota reached"
-                      : "Ask about call flow, code, or tests..."
+                      ? "AI quota reached"
+                      : "Ask about code flow or tests..."
                   }
-                  className="flex-1 rounded-lg border border-[#18221D] bg-[#07090B] px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-emerald-500 disabled:opacity-50"
+                  className="flex-1 rounded-md border border-[#202328] bg-[#09090b] px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-emerald-500 disabled:opacity-50"
                 />
                 <button
                   type="button"
                   disabled={aiSending || aiUsed >= data.session.aiQuota || !aiInput.trim()}
                   onClick={() => void handleSendAi()}
-                  className="rounded-lg bg-emerald-500 px-2.5 py-1.5 text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                  className="rounded-md bg-emerald-500 px-2.5 py-1.5 text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
                 >
                   {aiSending ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1126,9 +1101,9 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-col bg-[#0D1114] p-3.5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          <div className="flex shrink-0 flex-col bg-[#101114] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                 Test Cases
               </span>
               <span className="font-mono text-xs text-emerald-400">
@@ -1136,7 +1111,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               </span>
             </div>
 
-            <div className="mb-3.5 max-h-52 space-y-1.5 overflow-y-auto">
+            <div className="mb-3 max-h-52 space-y-1 overflow-y-auto">
               {data.assessment.testCases.map((tc) => {
                 const res = testResults[tc.title];
                 const isOpen = expandedTest === tc.id;
@@ -1146,7 +1121,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 return (
                   <div
                     key={tc.id}
-                    className="rounded-md border border-[#18221D] bg-[#07090B] text-xs"
+                    className="rounded border border-[#202328] bg-[#09090b] text-xs"
                   >
                     <button
                       type="button"
@@ -1171,7 +1146,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                         ))}
                     </button>
                     {isOpen && res?.failureSummary && (
-                      <pre className="max-h-28 overflow-auto border-t border-[#18221D] px-2.5 py-2 font-mono text-[10.5px] text-rose-300">
+                      <pre className="max-h-28 overflow-auto border-t border-[#202328] px-2.5 py-2 font-mono text-[10.5px] text-rose-300">
                         {res.failureSummary}
                       </pre>
                     )}
@@ -1185,7 +1160,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 type="button"
                 disabled={isRunningTests || cooldownLeft > 0}
                 onClick={() => void handleRunTests()}
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-md bg-orange-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isRunningTests ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1202,7 +1177,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setShowSubmitModal(true)}
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Submit
@@ -1214,18 +1189,18 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
 
       {showSubmitModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#18221D] bg-[#0D1114] p-6 shadow-2xl">
-            <h2 className="text-lg font-semibold text-zinc-100">Submit final attempt?</h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              Your workspace will lock immediately and all {data.assessment.testCases.length} public
-              test cases will be graded inside an isolated Docker + MongoDB sandbox.
+          <div className="w-full max-w-sm rounded-lg border border-[#202328] bg-[#101114] p-5 shadow-2xl">
+            <h2 className="text-sm font-semibold text-zinc-100">Submit final attempt?</h2>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              Your workspace locks immediately and all {data.assessment.testCases.length} public test
+              cases are graded inside an isolated Docker + MongoDB sandbox.
             </p>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setShowSubmitModal(false)}
-                className="rounded-lg border border-[#18221D] bg-[#07090B] px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-[#12181D]"
+                className="rounded-md border border-[#202328] px-3 py-1.5 text-xs text-zinc-300 hover:border-zinc-700"
               >
                 Cancel
               </button>
@@ -1233,7 +1208,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleSubmitFinal()}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
               >
                 {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Confirm Submit

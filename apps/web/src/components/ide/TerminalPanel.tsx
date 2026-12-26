@@ -10,14 +10,16 @@ export interface TerminalHandle {
 }
 
 interface TerminalPanelProps {
-  onCommand: (command: string, write: (text: string) => void) => void;
+  onCommand: (command: string, write: (text: string) => void) => Promise<void> | void;
   registerApi?: (api: { writeLine: (text: string) => void }) => void;
 }
 
 export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onCommandRef = useRef(onCommand);
+  const registerApiRef = useRef(registerApi);
   onCommandRef.current = onCommand;
+  registerApiRef.current = registerApi;
 
   useEffect(() => {
     const el = hostRef.current;
@@ -27,31 +29,35 @@ export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
       cursorBlink: true,
       fontFamily: "var(--font-mono), JetBrains Mono, monospace",
       fontSize: 12.5,
-      lineHeight: 1.4,
+      lineHeight: 1.45,
       theme: {
-        background: "#07090B",
-        foreground: "#E5E7EB",
-        cursor: "#10B981",
-        selectionBackground: "#10B98133",
-        green: "#10B981",
-        brightGreen: "#34D399",
-        yellow: "#F59E0B",
-        red: "#EF4444",
-        cyan: "#2DD4BF",
+        background: "#09090b",
+        foreground: "#e4e4e7",
+        cursor: "#10b981",
+        selectionBackground: "#10b98133",
+        green: "#10b981",
+        brightGreen: "#34d399",
+        yellow: "#f59e0b",
+        red: "#ef4444",
+        cyan: "#2dd4bf",
       },
     });
 
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
-    fit.fit();
+    try {
+      fit.fit();
+    } catch {
+      // ignore initial layout pass
+    }
 
     const prompt = () => term.write("\r\n\x1b[32mbuildgrid\x1b[0m:\x1b[36m~/repo\x1b[0m$ ");
 
-    term.writeln("\x1b[32mBuildGrid Command-Scoped Terminal\x1b[0m (type \x1b[33mhelp\x1b[0m or \x1b[33mnpm test\x1b[0m)");
+    term.writeln("\x1b[90mType 'help', 'ls', 'cat <path>', 'npm test', or 'clear'.\x1b[0m");
     prompt();
 
-    registerApi?.({
+    registerApiRef.current?.({
       writeLine: (text: string) => {
         term.writeln(`\r\n${text}`);
         prompt();
@@ -59,25 +65,96 @@ export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
     });
 
     let buffer = "";
+    let busy = false;
+    const history: string[] = [];
+    let historyIdx = 0;
+
+    const replaceInput = (next: string) => {
+      while (buffer.length > 0) {
+        term.write("\b \b");
+        buffer = buffer.slice(0, -1);
+      }
+      buffer = next;
+      if (next) term.write(next);
+    };
+
     const disposable = term.onData((data) => {
+      if (busy) return;
+
+      // Ctrl+C cancels current input line
+      if (data === "\u0003") {
+        buffer = "";
+        term.write("^C");
+        prompt();
+        return;
+      }
+
+      // Ctrl+L clears terminal screen
+      if (data === "\u000c") {
+        term.clear();
+        prompt();
+        return;
+      }
+
+      // Arrow Up / Down command history
+      if (data === "\x1b[A") {
+        if (historyIdx > 0) {
+          historyIdx -= 1;
+          replaceInput(history[historyIdx] ?? "");
+        }
+        return;
+      }
+      if (data === "\x1b[B") {
+        if (historyIdx < history.length - 1) {
+          historyIdx += 1;
+          replaceInput(history[historyIdx] ?? "");
+        } else {
+          historyIdx = history.length;
+          replaceInput("");
+        }
+        return;
+      }
+
       if (data === "\r") {
         const cmd = buffer.trim();
         buffer = "";
         term.write("\r\n");
+
         if (cmd === "clear") {
+          history.push(cmd);
+          historyIdx = history.length;
           term.clear();
           prompt();
           return;
         }
-        if (cmd.length > 0) {
+
+        if (cmd.length === 0) {
+          prompt();
+          return;
+        }
+
+        history.push(cmd);
+        historyIdx = history.length;
+        busy = true;
+
+        void Promise.resolve(
           onCommandRef.current(cmd, (out) => {
+            if (!out) return;
             for (const line of out.split("\n")) {
               term.writeln(line);
             }
+          })
+        )
+          .catch((err) => {
+            term.writeln(
+              `\x1b[31m${err instanceof Error ? err.message : "Command failed"}\x1b[0m`
+            );
+          })
+          .finally(() => {
+            busy = false;
+            prompt();
           });
-        }
-        prompt();
-      } else if (data === "\u007F") {
+      } else if (data === "\u007F" || data === "\b") {
         if (buffer.length > 0) {
           buffer = buffer.slice(0, -1);
           term.write("\b \b");
@@ -102,7 +179,7 @@ export function TerminalPanel({ onCommand, registerApi }: TerminalPanelProps) {
       disposable.dispose();
       term.dispose();
     };
-  }, [registerApi]);
+  }, []);
 
-  return <div ref={hostRef} className="h-full w-full overflow-hidden bg-[#07090B] px-2 py-1" />;
+  return <div ref={hostRef} className="h-full w-full overflow-hidden bg-[#09090b] px-2.5 py-1.5" />;
 }

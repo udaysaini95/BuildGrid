@@ -4,12 +4,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { AdminImportRepositorySchema } from "@buildgrid/shared";
 import { buildApp } from "../src/app.js";
 import { isAllowlistedAdminEmail } from "../src/config/env.js";
 import { prisma } from "../src/lib/prisma.js";
 import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
+import { loadOrSynthesizeManifest } from "../src/modules/repositories/templateLoader.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MONOREPO_ROOT = path.resolve(__dirname, "../../..");
@@ -427,6 +429,41 @@ test("NFR & Admin Hardening: RBAC, release gate, payload limits, double-submit C
     headers: { Authorization: `Bearer ${adminToken}` },
   });
   assert.equal(demotedAdminRes.statusCode, 403);
+
+  // 10. Direct GitHub URL schema works without manual commitSha & auto-synthesizes manifest from package.json
+  const parsedGh = AdminImportRepositorySchema.parse({
+    sourceType: "GIT",
+    gitUrl: "https://github.com/udaysaini95/sample-cart-repo",
+  });
+  assert.equal(parsedGh.sourceType, "GIT");
+  assert.equal(parsedGh.commitSha, undefined);
+
+  const synthRepoDir = path.join(MONOREPO_ROOT, "templates", `test-synth-${suffix}`);
+  try {
+    await fs.mkdir(path.join(synthRepoDir, "backend"), { recursive: true });
+    await fs.mkdir(path.join(synthRepoDir, "test"), { recursive: true });
+    await fs.writeFile(
+      path.join(synthRepoDir, "package.json"),
+      JSON.stringify({
+        name: "express-cart-challenge",
+        dependencies: { express: "^4.21.0" },
+        scripts: { test: "vitest run" },
+      })
+    );
+    await fs.writeFile(
+      path.join(synthRepoDir, "test", "cart.test.js"),
+      `it("adds item to cart", () => {});\nit("prevents negative quantity", () => {});\n`
+    );
+    const { manifest, synthesized } = await loadOrSynthesizeManifest(synthRepoDir, {
+      gitUrl: "https://github.com/udaysaini95/express-cart-challenge",
+    });
+    assert.equal(synthesized, true);
+    assert.equal(manifest.slug, "express-cart-challenge");
+    assert.equal(manifest.testCases.length, 2);
+    assert.ok(manifest.stackTags.includes("Express"));
+  } finally {
+    await fs.rm(synthRepoDir, { recursive: true, force: true }).catch(() => {});
+  }
 
   // Confirm unused import helper variable referenced
   assert.ok(crypto.randomUUID());

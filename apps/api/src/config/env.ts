@@ -24,8 +24,8 @@ const EnvSchema = z.object({
     .string()
     .default("http://localhost:4000/api/auth/google/callback"),
   GEMINI_API_KEY: z.string().optional().default(""),
-  GEMINI_CLASSIFIER_MODEL: z.string().default("gemini-2.5-flash-lite"),
-  GEMINI_TUTOR_MODEL: z.string().default("gemini-2.5-flash"),
+  GEMINI_CLASSIFIER_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_TUTOR_MODEL: z.string().default("gemini-3.5-flash"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   GEMINI_EMBEDDING_DIMS: z.coerce.number().int().default(768),
   ADMIN_EMAILS: z.string().optional().default(""),

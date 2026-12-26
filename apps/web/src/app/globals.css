@@ -1,14 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --bg-obsidian: #07090b;
-  --bg-panel: #0d1114;
-  --bg-elevated: #12181d;
-  --border-subtle: #18221d;
+  --bg-obsidian: #09090b;
+  --bg-panel: #101114;
+  --bg-elevated: #16181d;
+  --border-subtle: #202328;
   --accent-emerald: #10b981;
-  --accent-emerald-bright: #22c55e;
-  --text-primary: #f3f4f6;
-  --text-muted: #8e9c94;
+  --text-primary: #f4f4f5;
+  --text-muted: #8a8f98;
 }
 
 @layer base {
@@ -27,18 +26,17 @@
   }
 }
 
-/* Sleek dark emerald-accent scrollbars */
 *::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 *::-webkit-scrollbar-track {
-  background: #07090b;
+  background: #09090b;
 }
 *::-webkit-scrollbar-thumb {
-  background: #1b2822;
-  border-radius: 9999px;
+  background: #27272a;
+  border-radius: 3px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #10b98166;
+  background: #3f3f46;
 }
