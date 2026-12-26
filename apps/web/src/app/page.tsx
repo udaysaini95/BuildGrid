@@ -6,7 +6,6 @@ import {
   Code2,
   Database,
   GitBranch,
-  GitFork,
   Globe,
   Layers,
   Lock,
@@ -54,7 +53,6 @@ const MARQUEE_ITEMS = [
   { icon: Globe, label: "Live App Preview Browser" },
   { icon: Clock, label: "BullMQ 40m Auto-Submit" },
   { icon: Layers, label: "JSONB Sparse Diff Sync" },
-  { icon: GitFork, label: "Direct GitHub Import" },
 ];
 
 const BACK_RIBBON_TAGS = [
@@ -81,8 +79,8 @@ function FourPointStar() {
 export default function HomePage() {
   return (
     <main className="relative overflow-hidden bg-[#09090b]">
-      {/* Editorial Header + Horizontal Mac Showcase */}
-      <section className="mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6 lg:pb-12 lg:pt-10">
+      {/* Editorial Header + Horizontal Mac Showcase (fills initial fold; strips appear cleanly on scroll) */}
+      <section className="mx-auto flex min-h-[calc(100svh-3.5rem)] max-w-6xl flex-col justify-center px-4 py-8 sm:px-6 lg:py-10">
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-7">
             <h1 className="text-3xl font-semibold tracking-[-0.03em] text-zinc-100 sm:text-[42px] sm:leading-[1.1]">
@@ -122,7 +120,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Crossed Diagonal Green Kinetic Ribbon */}
+      {/* Crossed Diagonal Green Kinetic Ribbon (visible on scroll) */}
       <section
         aria-label="Platform capabilities"
         className="marquee-wrapper relative overflow-hidden py-10 sm:py-12"

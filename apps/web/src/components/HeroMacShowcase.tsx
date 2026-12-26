@@ -18,6 +18,9 @@ type FileId =
   | "movieController.js"
   | "Movie.js"
   | "movieRoutes.js"
+  | "app.js"
+  | "frontend/index.html"
+  | "frontend/app.js"
   | "movie.test.js"
   | "package.json";
 
@@ -51,7 +54,24 @@ const REPO_TREE: TreeNode[] = [
   { id: "Movie", label: "Movie.js", kind: "file", depth: 3, fileId: "Movie.js" },
   { id: "routes", label: "routes", kind: "folder", depth: 2, expanded: true },
   { id: "movieRoutes", label: "movieRoutes.js", kind: "file", depth: 3, fileId: "movieRoutes.js" },
-  { id: "frontend", label: "frontend", kind: "folder", depth: 1, expanded: false, locked: true },
+  { id: "appJs", label: "app.js", kind: "file", depth: 2, fileId: "app.js" },
+  { id: "frontend", label: "frontend", kind: "folder", depth: 1, expanded: true, locked: true },
+  {
+    id: "frontHtml",
+    label: "index.html",
+    kind: "file",
+    depth: 2,
+    locked: true,
+    fileId: "frontend/index.html",
+  },
+  {
+    id: "frontApp",
+    label: "app.js",
+    kind: "file",
+    depth: 2,
+    locked: true,
+    fileId: "frontend/app.js",
+  },
   { id: "test", label: "test", kind: "folder", depth: 1, expanded: true, locked: true },
   {
     id: "movieTest",
@@ -76,7 +96,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
     path: "backend/controllers/movieController.js",
     lines: [
       {
-        line: 14,
+        line: 12,
         tokens: [
           { text: "export async function ", tone: "kw" },
           { text: "searchMovies", tone: "fn" },
@@ -84,28 +104,28 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 15,
+        line: 13,
         tokens: [
           { text: "  const ", tone: "kw" },
           { text: "{ q, genre, minYear, maxYear } = req.query;", tone: "plain" },
         ],
       },
       {
-        line: 16,
+        line: 14,
         tokens: [
           { text: "  const ", tone: "kw" },
           { text: "filter = {};", tone: "plain" },
         ],
       },
       {
-        line: 17,
+        line: 15,
         tokens: [
           { text: "  if ", tone: "kw" },
           { text: "(q) {", tone: "plain" },
         ],
       },
       {
-        line: 18,
+        line: 16,
         tokens: [
           { text: "    const ", tone: "kw" },
           { text: "regex = ", tone: "plain" },
@@ -116,17 +136,57 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 19,
+        line: 17,
         tokens: [
           { text: "    filter.$or = [{ title: regex }, { cast: regex }];", tone: "plain" },
         ],
       },
       {
-        line: 20,
+        line: 18,
         tokens: [{ text: "  }", tone: "plain" }],
       },
       {
+        line: 19,
+        tokens: [
+          { text: "  if ", tone: "kw" },
+          { text: "(genre) filter.genres = genre;", tone: "plain" },
+        ],
+      },
+      {
+        line: 20,
+        tokens: [
+          { text: "  if ", tone: "kw" },
+          { text: "(minYear || maxYear) {", tone: "plain" },
+        ],
+      },
+      {
         line: 21,
+        tokens: [{ text: "    filter.releaseYear = {};", tone: "plain" }],
+      },
+      {
+        line: 22,
+        tokens: [
+          { text: "    if ", tone: "kw" },
+          { text: "(minYear) filter.releaseYear.$gte = ", tone: "plain" },
+          { text: "Number", tone: "fn" },
+          { text: "(minYear);", tone: "plain" },
+        ],
+      },
+      {
+        line: 23,
+        tokens: [
+          { text: "    if ", tone: "kw" },
+          { text: "(maxYear) filter.releaseYear.$lte = ", tone: "plain" },
+          { text: "Number", tone: "fn" },
+          { text: "(maxYear);", tone: "plain" },
+        ],
+      },
+      {
+        line: 24,
+        tokens: [{ text: "  }", tone: "plain" }],
+      },
+      {
+        line: 25,
         tokens: [
           { text: "  const ", tone: "kw" },
           { text: "movies = ", tone: "plain" },
@@ -139,7 +199,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 22,
+        line: 26,
         tokens: [
           { text: "  return ", tone: "kw" },
           { text: "res.status(", tone: "plain" },
@@ -148,7 +208,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 23,
+        line: 27,
         tokens: [{ text: "}", tone: "plain" }],
       },
     ],
@@ -157,7 +217,18 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
     path: "backend/models/Movie.js",
     lines: [
       {
-        line: 4,
+        line: 1,
+        tokens: [
+          { text: "import ", tone: "kw" },
+          { text: "mongoose ", tone: "plain" },
+          { text: "from ", tone: "kw" },
+          { text: "'mongoose'", tone: "str" },
+          { text: ";", tone: "plain" },
+        ],
+      },
+      { line: 2, tokens: [{ text: "", tone: "plain" }] },
+      {
+        line: 3,
         tokens: [
           { text: "const ", tone: "kw" },
           { text: "movieSchema = ", tone: "plain" },
@@ -166,38 +237,42 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 5,
+        line: 4,
         tokens: [
           { text: "  title: { type: String, required: ", tone: "plain" },
           { text: "true", tone: "num" },
           { text: " },", tone: "plain" },
         ],
       },
-      {
-        line: 6,
-        tokens: [{ text: "  cast: [String],", tone: "plain" }],
-      },
+      { line: 5, tokens: [{ text: "  cast: [String],", tone: "plain" }] },
+      { line: 6, tokens: [{ text: "  genres: [String],", tone: "plain" }] },
       {
         line: 7,
-        tokens: [{ text: "  genres: [String],", tone: "plain" }],
-      },
-      {
-        line: 8,
         tokens: [
           { text: "  releaseYear: { type: Number, required: ", tone: "plain" },
           { text: "true", tone: "num" },
           { text: " },", tone: "plain" },
         ],
       },
+      { line: 8, tokens: [{ text: "  rating: Number,", tone: "plain" }] },
       {
         line: 9,
         tokens: [
           { text: "  reviews: [{ reviewerName: String, rating: Number }]", tone: "plain" },
         ],
       },
+      { line: 10, tokens: [{ text: "});", tone: "plain" }] },
+      { line: 11, tokens: [{ text: "", tone: "plain" }] },
       {
-        line: 10,
-        tokens: [{ text: "});", tone: "plain" }],
+        line: 12,
+        tokens: [
+          { text: "export const ", tone: "kw" },
+          { text: "Movie = mongoose.", tone: "plain" },
+          { text: "model", tone: "fn" },
+          { text: "(", tone: "plain" },
+          { text: "'Movie'", tone: "str" },
+          { text: ", movieSchema);", tone: "plain" },
+        ],
       },
     ],
   },
@@ -215,7 +290,32 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 10,
+        line: 2,
+        tokens: [
+          { text: "import ", tone: "kw" },
+          { text: "{ listMovies, searchMovies, createMovie }", tone: "plain" },
+        ],
+      },
+      {
+        line: 3,
+        tokens: [
+          { text: "  from ", tone: "kw" },
+          { text: "'../controllers/movieController.js'", tone: "str" },
+          { text: ";", tone: "plain" },
+        ],
+      },
+      { line: 4, tokens: [{ text: "", tone: "plain" }] },
+      {
+        line: 5,
+        tokens: [
+          { text: "const ", tone: "kw" },
+          { text: "router = ", tone: "plain" },
+          { text: "Router", tone: "fn" },
+          { text: "();", tone: "plain" },
+        ],
+      },
+      {
+        line: 6,
         tokens: [
           { text: "router.", tone: "plain" },
           { text: "get", tone: "fn" },
@@ -225,7 +325,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 11,
+        line: 7,
         tokens: [
           { text: "router.", tone: "plain" },
           { text: "get", tone: "fn" },
@@ -235,7 +335,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 12,
+        line: 8,
         tokens: [
           { text: "router.", tone: "plain" },
           { text: "post", tone: "fn" },
@@ -245,15 +345,72 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 13,
+        line: 9,
         tokens: [
-          { text: "router.", tone: "plain" },
-          { text: "post", tone: "fn" },
-          { text: "(", tone: "plain" },
-          { text: "'/movies/:id/reviews'", tone: "str" },
-          { text: ", addMovieReview);", tone: "plain" },
+          { text: "export default ", tone: "kw" },
+          { text: "router;", tone: "plain" },
         ],
       },
+    ],
+  },
+  "app.js": {
+    path: "backend/app.js",
+    lines: [
+      {
+        line: 1,
+        tokens: [
+          { text: "import ", tone: "kw" },
+          { text: "express ", tone: "plain" },
+          { text: "from ", tone: "kw" },
+          { text: "'express'", tone: "str" },
+          { text: ";", tone: "plain" },
+        ],
+      },
+      {
+        line: 2,
+        tokens: [
+          { text: "import ", tone: "kw" },
+          { text: "movieRoutes ", tone: "plain" },
+          { text: "from ", tone: "kw" },
+          { text: "'./routes/movieRoutes.js'", tone: "str" },
+          { text: ";", tone: "plain" },
+        ],
+      },
+      { line: 3, tokens: [{ text: "", tone: "plain" }] },
+      {
+        line: 4,
+        tokens: [
+          { text: "export function ", tone: "kw" },
+          { text: "createApp", tone: "fn" },
+          { text: "() {", tone: "plain" },
+        ],
+      },
+      {
+        line: 5,
+        tokens: [
+          { text: "  const ", tone: "kw" },
+          { text: "app = ", tone: "plain" },
+          { text: "express", tone: "fn" },
+          { text: "();", tone: "plain" },
+        ],
+      },
+      { line: 6, tokens: [{ text: "  app.use(express.json());", tone: "plain" }] },
+      {
+        line: 7,
+        tokens: [
+          { text: "  app.use(", tone: "plain" },
+          { text: "'/api'", tone: "str" },
+          { text: ", movieRoutes);", tone: "plain" },
+        ],
+      },
+      {
+        line: 8,
+        tokens: [
+          { text: "  return ", tone: "kw" },
+          { text: "app;", tone: "plain" },
+        ],
+      },
+      { line: 9, tokens: [{ text: "}", tone: "plain" }] },
     ],
   },
   "movie.test.js": {
@@ -269,7 +426,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 61,
+        line: 54,
         tokens: [
           { text: "  it", tone: "fn" },
           { text: "(", tone: "plain" },
@@ -280,7 +437,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 62,
+        line: 55,
         tokens: [
           { text: "    const ", tone: "kw" },
           { text: "res = ", tone: "plain" },
@@ -291,7 +448,7 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 63,
+        line: 56,
         tokens: [
           { text: "    expect(res.status).toBe(", tone: "plain" },
           { text: "200", tone: "num" },
@@ -299,13 +456,76 @@ const FILE_SNIPPETS: Record<FileId, { path: string; lines: CodeLine[] }> = {
         ],
       },
       {
-        line: 64,
+        line: 57,
         tokens: [{ text: "  });", tone: "plain" }],
       },
       {
-        line: 65,
+        line: 58,
         tokens: [{ text: "});", tone: "plain" }],
       },
+    ],
+  },
+  "frontend/index.html": {
+    path: "frontend/index.html (locked)",
+    lines: [
+      { line: 1, tokens: [{ text: "<!doctype html>", tone: "kw" }] },
+      { line: 2, tokens: [{ text: '<html lang="en">', tone: "plain" }] },
+      { line: 3, tokens: [{ text: "  <head>", tone: "plain" }] },
+      {
+        line: 4,
+        tokens: [
+          { text: "    <title>", tone: "plain" },
+          { text: "MovieDB — Live Candidate Preview", tone: "str" },
+          { text: "</title>", tone: "plain" },
+        ],
+      },
+      { line: 5, tokens: [{ text: "  </head>", tone: "plain" }] },
+      { line: 6, tokens: [{ text: "  <body>", tone: "plain" }] },
+      { line: 7, tokens: [{ text: '    <div id="movie-grid"></div>', tone: "plain" }] },
+      { line: 8, tokens: [{ text: '    <script src="./app.js"></script>', tone: "plain" }] },
+      { line: 9, tokens: [{ text: "  </body>", tone: "plain" }] },
+      { line: 10, tokens: [{ text: "</html>", tone: "plain" }] },
+    ],
+  },
+  "frontend/app.js": {
+    path: "frontend/app.js (locked)",
+    lines: [
+      {
+        line: 1,
+        tokens: [
+          { text: "const ", tone: "kw" },
+          { text: 'GENRES = ["Drama", "Mystery", "Sci-Fi", "Thriller"];', tone: "plain" },
+        ],
+      },
+      { line: 2, tokens: [{ text: "", tone: "plain" }] },
+      {
+        line: 3,
+        tokens: [
+          { text: "async function ", tone: "kw" },
+          { text: "fetchMovies", tone: "fn" },
+          { text: "(params) {", tone: "plain" },
+        ],
+      },
+      {
+        line: 4,
+        tokens: [
+          { text: "  const ", tone: "kw" },
+          { text: "res = ", tone: "plain" },
+          { text: "await ", tone: "kw" },
+          { text: "fetch", tone: "fn" },
+          { text: "(`/api/movies/search?${params}`);", tone: "str" },
+        ],
+      },
+      {
+        line: 5,
+        tokens: [
+          { text: "  return ", tone: "kw" },
+          { text: "res.", tone: "plain" },
+          { text: "json", tone: "fn" },
+          { text: "();", tone: "plain" },
+        ],
+      },
+      { line: 6, tokens: [{ text: "}", tone: "plain" }] },
     ],
   },
   "package.json": {
@@ -381,20 +601,20 @@ export function HeroMacShowcase() {
 
   return (
     <div className="relative mx-auto w-full max-w-6xl">
-      <div className="overflow-hidden rounded-xl border border-[#242830] bg-[#0e1014] shadow-[0_20px_50px_-24px_rgba(0,0,0,0.85)]">
+      <div className="overflow-hidden rounded-xl border border-[#242830] bg-[#0e1014] shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]">
         {/* macOS Window Bar */}
-        <div className="flex items-center justify-between border-b border-[#1d2027] bg-[#14171c] px-4 py-2">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f56]" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#ffbd2e]" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#27c93f]" />
+        <div className="flex items-center justify-between border-b border-[#1d2027] bg-[#14171c] px-4 py-2.5">
+          <div className="flex w-[124px] shrink-0 items-center gap-2">
+            <span className="h-3 w-3 rounded-full bg-[#ff5f56]" />
+            <span className="h-3 w-3 rounded-full bg-[#ffbd2e]" />
+            <span className="h-3 w-3 rounded-full bg-[#27c93f]" />
           </div>
 
-          <div className="truncate px-3 font-mono text-[11px] text-zinc-400">
+          <div className="min-w-0 flex-1 truncate px-3 text-center font-mono text-[11px] text-zinc-400">
             {activeSnippet.path}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex w-[124px] shrink-0 items-center justify-end">
             {allPassed ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
                 <Check className="h-3 w-3" />
@@ -410,17 +630,17 @@ export function HeroMacShowcase() {
         </div>
 
         {/* Horizontal 3-Pane Workspace: Repo Tree | Code Editor | Animated Test Runner */}
-        <div className="grid grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 lg:h-[420px] lg:grid-cols-[235px_minmax(0,1fr)_370px]">
           {/* Pane 1: Repo Structure */}
-          <div className="border-b border-[#1d2027] bg-[#0a0c10] p-3 lg:border-b-0 lg:border-r">
-            <div className="mb-1.5 flex items-center justify-between px-1.5">
+          <div className="min-h-0 min-w-0 overflow-y-auto border-b border-[#1d2027] bg-[#0a0c10] p-3.5 lg:border-b-0 lg:border-r">
+            <div className="mb-2 flex items-center justify-between px-1.5">
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
                 Repo Structure
               </span>
-              <span className="font-mono text-[10px] text-zinc-600">Node</span>
+              <span className="font-mono text-[10px] text-zinc-600">Express</span>
             </div>
 
-            <div className="space-y-0.5 font-mono text-[11px]">
+            <div className="space-y-0.5 font-mono text-[11.5px]">
               {REPO_TREE.map((node) => {
                 const isSelected = node.fileId !== undefined && node.fileId === selectedFile;
                 const indentPx = node.depth * 10;
@@ -429,7 +649,7 @@ export function HeroMacShowcase() {
                   return (
                     <div
                       key={node.id}
-                      style={{ paddingLeft: `${5 + indentPx}px` }}
+                      style={{ paddingLeft: `${6 + indentPx}px` }}
                       className="flex items-center justify-between rounded py-0.5 pr-1.5 text-zinc-400"
                     >
                       <span className="flex items-center gap-1.5 truncate">
@@ -454,23 +674,39 @@ export function HeroMacShowcase() {
                   );
                 }
 
+                if (!node.fileId) {
+                  return (
+                    <div
+                      key={node.id}
+                      style={{ paddingLeft: `${6 + indentPx}px` }}
+                      className="flex items-center justify-between rounded py-0.5 pr-1.5 text-zinc-500"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+                        <span className="truncate">{node.label}</span>
+                      </span>
+                      {node.locked ? (
+                        <Lock className="h-2.5 w-2.5 shrink-0 text-zinc-600" />
+                      ) : null}
+                    </div>
+                  );
+                }
+
                 return (
                   <button
                     key={node.id}
                     type="button"
                     onClick={() => node.fileId && setSelectedFile(node.fileId)}
-                    style={{ paddingLeft: `${5 + indentPx}px` }}
-                    className={`flex w-full items-center justify-between rounded py-0.5 pr-1.5 text-left transition ${
-                      isSelected
-                        ? "bg-emerald-500/12 text-emerald-300"
-                        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-                    }`}
+                    style={{ paddingLeft: `${6 + indentPx}px` }}
+                    className={`flex w-full items-center justify-between rounded py-0.5 pr-1.5 text-left transition ${isSelected
+                      ? "bg-emerald-500/12 text-emerald-300"
+                      : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                      }`}
                   >
                     <span className="flex items-center gap-1.5 truncate">
                       <FileCode2
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isSelected ? "text-emerald-400" : "text-zinc-500"
-                        }`}
+                        className={`h-3.5 w-3.5 shrink-0 ${isSelected ? "text-emerald-400" : "text-zinc-500"
+                          }`}
                       />
                       <span className="truncate">{node.label}</span>
                     </span>
@@ -486,43 +722,54 @@ export function HeroMacShowcase() {
           </div>
 
           {/* Pane 2: Active Code Preview */}
-          <div className="overflow-x-auto border-b border-[#1d2027] bg-[#0d1015] p-3.5 lg:border-b-0 lg:border-r">
-            <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-zinc-500">
-              <span>{selectedFile}</span>
-              <span className="text-emerald-400/80">
-                {selectedFile === "movie.test.js" || selectedFile === "package.json"
-                  ? "locked"
-                  : "auto-saved"}
-              </span>
+          <div className="flex h-[280px] min-h-0 min-w-0 flex-col justify-between overflow-hidden border-b border-[#1d2027] bg-[#0d1015] p-4 lg:h-full lg:border-b-0 lg:border-r">
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="mb-2.5 flex items-center justify-between font-mono text-[10.5px] text-zinc-500">
+                <span className="truncate pr-2">{selectedFile}</span>
+                <span className="shrink-0 text-emerald-400/80">
+                  {selectedFile === "movie.test.js" ||
+                  selectedFile === "package.json" ||
+                  selectedFile.startsWith("frontend/")
+                    ? "locked"
+                    : "auto-saved · 1.2s"}
+                </span>
+              </div>
+
+              <div className="space-y-0.5 font-mono text-[11.5px] leading-[1.6]">
+                {activeSnippet.lines.map((entry) => (
+                  <div key={entry.line} className="flex whitespace-pre">
+                    <span className="w-6 shrink-0 select-none pr-3 text-right text-zinc-600">
+                      {entry.line}
+                    </span>
+                    <span>
+                      {entry.tokens.map((token, idx) => (
+                        <span key={idx} className={TONE_CLASS[token.tone]}>
+                          {token.text}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="space-y-0.5 font-mono text-[11.5px] leading-[1.58]">
-              {activeSnippet.lines.map((entry) => (
-                <div key={entry.line} className="flex whitespace-pre">
-                  <span className="w-6 shrink-0 select-none pr-3 text-right text-zinc-600">
-                    {entry.line}
-                  </span>
-                  <span>
-                    {entry.tokens.map((token, idx) => (
-                      <span key={idx} className={TONE_CLASS[token.tone]}>
-                        {token.text}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              ))}
+            <div className="mt-3 flex shrink-0 items-center justify-between border-t border-[#191d24] pt-2.5 font-mono text-[10px] text-zinc-500">
+              <span>UTF-8 · JavaScript ESM</span>
+              <span>MongoDB 7 Sandbox</span>
             </div>
           </div>
 
           {/* Pane 3: Animated Test Running Lines */}
-          <div className="flex flex-col justify-between bg-[#0b0d11] p-3.5">
+          <div className="flex min-h-0 min-w-0 flex-col justify-between bg-[#0b0d11] p-4">
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
                     Test Results
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-500">$ vitest run</span>
+                  <span className="rounded border border-[#20242c] bg-[#12151b] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                    $ vitest run
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -541,15 +788,15 @@ export function HeroMacShowcase() {
               </div>
 
               {/* Slim progress strip */}
-              <div className="mb-2.5 h-1 w-full overflow-hidden rounded-full bg-[#171a21]">
+              <div className="mb-3 h-1 w-full overflow-hidden rounded-full bg-[#171a21]">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-500"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
 
-              {/* Compact animated test rows */}
-              <div className="space-y-1.5">
+              {/* Animated test rows */}
+              <div className="space-y-2">
                 {TEST_CASES.map((test, idx) => {
                   const isPassed = allPassed || idx < step;
                   const isRunning = !allPassed && idx === step;
@@ -557,13 +804,12 @@ export function HeroMacShowcase() {
                   return (
                     <div
                       key={test.name}
-                      className={`relative flex items-center justify-between overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11.5px] transition-all duration-300 ${
-                        isPassed
-                          ? "border-emerald-500/35 bg-emerald-500/[0.07] text-zinc-100"
-                          : isRunning
-                            ? "border-emerald-400/50 bg-emerald-500/[0.08] text-zinc-50 shadow-[0_0_20px_-8px_rgba(16,185,129,0.5)]"
-                            : "border-[#1b1f27] bg-[#101319]/70 text-zinc-500"
-                      }`}
+                      className={`relative flex items-center justify-between overflow-hidden rounded-lg border px-3 py-2 text-xs transition-all duration-300 ${isPassed
+                        ? "border-emerald-500/35 bg-emerald-500/[0.07] text-zinc-100"
+                        : isRunning
+                          ? "border-emerald-400/50 bg-emerald-500/[0.08] text-zinc-50 shadow-[0_0_20px_-8px_rgba(16,185,129,0.5)]"
+                          : "border-[#1b1f27] bg-[#101319]/70 text-zinc-500"
+                        }`}
                     >
                       {isRunning ? (
                         <span className="animate-test-scan pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-emerald-400/15 to-transparent" />
@@ -571,25 +817,24 @@ export function HeroMacShowcase() {
 
                       <div className="relative flex min-w-0 items-center gap-2">
                         {isPassed ? (
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
                             <Check className="h-2.5 w-2.5" strokeWidth={3} />
                           </span>
                         ) : isRunning ? (
-                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-400" />
                         ) : (
-                          <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-zinc-700" />
+                          <span className="h-4 w-4 shrink-0 rounded-full border border-zinc-700" />
                         )}
                         <span className="truncate font-medium">{test.name}</span>
                       </div>
 
                       <span
-                        className={`relative ml-2 shrink-0 font-mono text-[10.5px] ${
-                          isPassed
-                            ? "text-zinc-400"
-                            : isRunning
-                              ? "text-emerald-300"
-                              : "text-zinc-600"
-                        }`}
+                        className={`relative ml-2 shrink-0 font-mono text-[11px] ${isPassed
+                          ? "text-zinc-400"
+                          : isRunning
+                            ? "text-emerald-300"
+                            : "text-zinc-600"
+                          }`}
                       >
                         {isPassed ? test.duration : isRunning ? "running" : "queued"}
                       </span>
@@ -601,20 +846,19 @@ export function HeroMacShowcase() {
 
             {/* Bottom Summary Pill */}
             <div
-              className={`mt-2 flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-all duration-300 ${
-                allPassed
-                  ? "border-emerald-500/45 bg-emerald-500/[0.11] text-emerald-300 shadow-[0_0_22px_-10px_rgba(16,185,129,0.5)]"
-                  : "border-[#1b1f27] bg-[#0f1217] text-zinc-500"
-              }`}
+              className={`mt-3 flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-all duration-300 ${allPassed
+                ? "border-emerald-500/45 bg-emerald-500/[0.11] text-emerald-300 shadow-[0_0_22px_-10px_rgba(16,185,129,0.5)]"
+                : "border-[#1b1f27] bg-[#0f1217] text-zinc-500"
+                }`}
             >
               {allPassed ? (
                 <>
-                  <Sparkles className="h-3 w-3 text-emerald-400" />
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
                   <span>All 5 Tests Passed! · Sandbox Verified</span>
                 </>
               ) : (
-                <span className="font-mono text-[10.5px]">
-                  Running isolated Docker + MongoDB suite...
+                <span className="font-mono text-[11px]">
+                  Executing inside seeded Docker container...
                 </span>
               )}
             </div>
