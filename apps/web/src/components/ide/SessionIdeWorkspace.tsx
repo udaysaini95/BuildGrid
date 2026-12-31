@@ -3,6 +3,7 @@
 import { type PreviewStatusPayload, isPathCreatable, isPathLocked } from "@buildgrid/shared";
 import {
   AlertCircle,
+  ArrowLeft,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -116,6 +117,7 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const [expandedTest, setExpandedTest] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const [newFileInput, setNewFileInput] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
@@ -545,6 +547,18 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
     }
   };
 
+  const handleBack = async () => {
+    if (isLeaving || !data) return;
+    setIsLeaving(true);
+    try {
+      await flushChanges();
+    } catch {
+      // Navigate back cleanly even if flush fails
+    } finally {
+      router.push(`/assessments/${data.assessment.slug}`);
+    }
+  };
+
   const handleCodeChange = (nextContent: string) => {
     if (!activePath) return;
     setFiles((prev) =>
@@ -654,14 +668,28 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#09090b] text-zinc-100">
-      <header className="flex h-11 shrink-0 items-center justify-between border-b border-[#202328] bg-[#101114] px-4">
-        <div className="flex items-center gap-2.5 text-xs">
-          <Link href="/assessments" className="flex items-center gap-2 font-semibold text-zinc-100">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[#202328] bg-[#101114] px-4">
+        <div className="flex min-w-0 items-center gap-2.5 text-xs">
+          <button
+            type="button"
+            disabled={isLeaving}
+            onClick={() => void handleBack()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded border border-[#202328] bg-[#09090b] px-2.5 py-1 text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-60"
+          >
+            {isLeaving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
+            ) : (
+              <ArrowLeft className="h-3.5 w-3.5" />
+            )}
+            <span>Back</span>
+          </button>
+          <span className="h-4 w-px bg-[#202328]" />
+          <Link href="/assessments" className="flex shrink-0 items-center gap-2 font-semibold text-zinc-100">
             <span className="inline-block h-2 w-2 rounded-sm bg-emerald-500" />
             <span>BuildGrid</span>
           </Link>
           <span className="text-zinc-600">/</span>
-          <span className="font-medium text-zinc-300">{data.assessment.title}</span>
+          <span className="truncate font-medium text-zinc-300">{data.assessment.title}</span>
         </div>
 
         <div className="flex items-center gap-4 font-mono text-[11px]">

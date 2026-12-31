@@ -2,6 +2,7 @@
 
 import { isPathLocked } from "@buildgrid/shared";
 import {
+  ArrowLeft,
   Bot,
   CheckCircle2,
   Clock,
@@ -298,6 +299,14 @@ export function IdeWorkspaceShell() {
       {/* Top Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#18221D] bg-[#0D1114] px-4">
         <div className="flex items-center gap-3">
+          <Link
+            href="/assessments"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#18221D] bg-[#07090B] px-2.5 py-1 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+          </Link>
+          <span className="h-4 w-px bg-[#18221D]" />
           <Link href="/assessments" className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
               <Code2 className="h-3.5 w-3.5" />
