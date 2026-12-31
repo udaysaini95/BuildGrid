@@ -7,98 +7,80 @@
 
 ## Overview
 
-AegisGateway is a lightweight, self-contained Node.js & Express API gateway handling authentication, role-based authorization, in-memory rate limiting, TTL response caching, deep isolation cloning, circuit breaking, idempotent retries, timeout cancellation, dependency health checks, and production error redaction.
+AegisGateway is a self-contained Node.js & Express API gateway covering in-memory rate limiters (Fixed Window + Token Bucket), middleware ordering, HS256 JWT verification, RBAC, TTL caching with cycle-safe deep cloning, circuit breaking, idempotent retries, timeout `AbortController` handling, health probes, and production error redaction. Use the file explorer on the left to inspect `src/`.
 
-You are inheriting a gateway codebase with buggy rate limiters, an unimplemented token-bucket algorithm, misordered Express middleware, cache staleness/mutation leaks, circuit breaker `this`-binding and state-reset issues, unsafe POST retries, incomplete `AbortController` timeouts, double-`next()` errors, and swallowed health failures. Fix and implement the modules cleanly so all **16 verification tests** pass.
+Fix and implement the modules cleanly so all **16 tests** pass.
 
 ---
 
-## Repository Structure
+## Error & Rate-Limit Response Contract
 
-```text
-api-gateway/
-├── src/
-│   ├── app.js                            # createGatewayApp({ clock, upstreamHandler, checkDependency, ... })
-│   ├── config/constants.js               # JWT secret & expiry
-│   ├── cache/
-│   │   └── memoryCache.js                # TTL cache + prefix invalidation + isolation cloning
-│   ├── health/
-│   │   └── healthCheck.js                # /health dependency check router
-│   ├── middleware/
-│   │   ├── auth.js                       # HS256 JWT verification
-│   │   ├── authorize.js                  # Role-based access control
-│   │   ├── errorHandler.js               # Central handler + production redaction
-│   │   ├── logger.js                     # Non-blocking request logging
-│   │   ├── rateLimitMiddleware.js        # Key extraction, X-RateLimit-*, Retry-After
-│   │   ├── requestValidator.js           # Payload validation
-│   │   └── timeout.js                    # Request deadline + AbortSignal guard
-│   ├── rateLimiters/
-│   │   ├── fixedWindow.js                # Fixed-window counter + prune()
-│   │   └── tokenBucket.js                # Token bucket algorithm (implement from scratch)
-│   ├── resilience/
-│   │   ├── circuitBreaker.js             # CLOSED / OPEN / HALF_OPEN state machine
-│   │   └── retryClient.js                # Idempotency-aware retry executor
-│   └── utils/
-│       ├── appError.js                   # Typed HTTP error class
-│       ├── clock.js                      # System / deterministic clock wrapper
-│       └── deepClone.js                  # Cycle-safe deep clone utility
-└── test/                                 # Verification suite (locked)
-    ├── gatewayMiddleware.test.js
-    ├── rateLimiting.test.js
-    ├── resilienceAndCaching.test.js
-    └── helpers/authHelper.js
+```json
+{
+  "error": "Error message",
+  "code": "ERROR_CODE",
+  "retryAfterSeconds": 12
+}
 ```
+- `retryAfterSeconds` is present on HTTP `429` rate-limit rejections (alongside the `Retry-After` HTTP header).
+- When `process.env.NODE_ENV === "production"`, `errorHandler` must redact internal `500` error messages to `"Internal server error"` and omit `stack`.
 
 ---
 
-## Gateway Endpoints (`src/app.js`)
+## Gateway Endpoints & Expected Responses (`src/app.js`)
 
-| Endpoint | Middleware & Auth | Expected Behavior |
-| --- | --- | --- |
-| `GET /health` | Public + `checkDependency()` | Returns `200` `{ status: "ok" }` when healthy; `503` `{ status: "degraded" }` when dependency throws or returns `false`. |
-| `POST /api/auth/login` | Strict IP brute-force `loginLimiter` | Rejects empty `email` (`400`), throttles rapid excess attempts with `429` + `Retry-After`. |
-| `GET /api/public/catalog` | Per-IP `ipLimiter` + `memoryCache` (`catalog:list`, 30s TTL) | Isolates limits per client IP, caches upstream `200` responses, emits `X-RateLimit-*` headers. |
-| `GET /api/orders` | `authenticate` **before** per-user `userLimiter` + `breaker` | Invalid/missing tokens return `401` before consuming user rate limits; protected by `CircuitBreaker`. |
-| `POST /api/orders` | `authenticate` -> `validateCreateOrder` | Invalid body returns `400` via single `next(err)` call; successful mutation invalidates `catalog:` cache entries. |
-| `GET /api/profile` | `authenticate` + per-user `profileLimiter` (`routeKey: "profile"`) | Isolated from `/api/orders` user quota so exhausting one route does not starve another. |
-| `GET /api/admin/metrics` | `authenticate` + `authorize("ADMIN")` | Rejects non-`ADMIN` tokens with `403`. |
-| `GET /api/slow` | `createTimeoutMiddleware(timeoutMs)` | Triggers `req.signal` (`AbortController.abort()`) and replies `504` on timeout without double-header crashes. |
+| Route | Auth & Rate Limit | `2xx` Response Body | Error Behavior |
+| --- | --- | --- | --- |
+| `GET /health` | Public + `checkDependency()` | `200` `{ "status": "ok", "checks": { "upstream": "ok" } }` | `503` `{ "status": "degraded", "checks": { "upstream": "down" } }` if probe throws, times out, or returns `false` |
+| `POST /api/auth/login` | Brute-force `loginLimiter` per IP | `200` `{ "loggedIn": true, "email": "..." }` | `400` if `email` missing; `429` (`RATE_LIMITED` + `Retry-After`) when rapid attempts exceed `loginLimit` |
+| `GET /api/public/catalog` | Per-IP `ipLimiter` + `memoryCache` (`catalog:list`, `30s` TTL) | `200` cached or upstream body `{ "ok": true, "method": "GET", "path": "/api/public/catalog", ... }` | Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`; `429` on excess per IP |
+| `GET /api/orders` | `authenticate` **before** per-user `userLimiter` + `breaker` | `200` upstream JSON | `401` on bad/missing JWT **without** touching quota; `429` on excess; `503` `{ "error": "Circuit breaker is OPEN", "code": "CIRCUIT_OPEN" }` |
+| `POST /api/orders` | `authenticate` -> `validateCreateOrder` | `201` upstream JSON + invalidates `"catalog:"` cache prefix | `400` via single `next(err)` call on invalid payload |
+| `GET /api/profile` | `authenticate` + isolated per-user `profileLimiter` (`routeKey: "profile"`) | `200` `{ "user": { "id", "email", "role" }, "route": "profile" }` | Quota isolated from `/api/orders` so one route never starves another |
+| `GET /api/admin/metrics` | `authenticate` -> `authorize("ADMIN")` | `200` `{ "status": "ok", "state": "CLOSED" }` | `401` unauthenticated; `403` for non-`ADMIN` roles |
+| `GET /api/slow` | `createTimeoutMiddleware(timeoutMs)` | `200` upstream JSON if fast | Calls `controller.abort()`, sends `504` `{ "error": "Gateway timeout", "code": "GATEWAY_TIMEOUT" }`, avoids `ERR_HTTP_HEADERS_SENT` |
 
 ---
 
 ## Core Module Specifications
 
-### 1. Fixed-Window Limiter (`src/rateLimiters/fixedWindow.js`)
-`createFixedWindowLimiter({ limit, windowMs, clock })` -> `{ consume(key), prune(), size() }`
-- Allows strictly up to `limit` requests within each `[windowStart, windowStart + windowMs)` bucket; resets cleanly on the exact boundary (`now - windowStart >= windowMs`).
-- `.prune()` evicts expired buckets and returns the number of pruned entries so memory stays bounded.
+### 1. Fixed-Window Rate Limiter (`src/rateLimiters/fixedWindow.js`)
+`createFixedWindowLimiter({ limit = 10, windowMs = 60_000, clock })` -> `{ consume(key), prune(), size() }`
+- Allows strictly up to `limit` requests within `[windowStart, windowStart + windowMs)`. Resets immediately when `now - windowStart >= windowMs`.
+- `.consume(key)` returns `{ allowed, remaining, resetAtMs, retryAfterSeconds }`.
+- `.prune()` deletes all expired window buckets and returns the count evicted so `size()` stays bounded.
 
-### 2. Token Bucket Limiter (`src/rateLimiters/tokenBucket.js` — implement from scratch)
-`createTokenBucketLimiter({ capacity, refillRatePerSec, clock })` -> `{ consume(key, cost = 1), prune(), size() }`
-- Each new key starts full with `capacity` tokens.
-- On `.consume(key, cost)`, lazily refills:  
-  `tokens = Math.min(capacity, tokens + ((now - lastRefillMs) / 1000) * refillRatePerSec)`
-- If `tokens >= cost`: deduct `tokens -= cost` and return `{ allowed: true, remaining: Math.floor(tokens), resetAtMs, retryAfterSeconds: 0 }`.
-- If `tokens < cost`: keep replenished token count, return `{ allowed: false, remaining: 0, resetAtMs, retryAfterSeconds: Math.ceil((cost - tokens) / refillRatePerSec) }`.
-- `.prune()` removes idle buckets that have fully replenished back to `capacity`.
+### 2. Token Bucket Rate Limiter (`src/rateLimiters/tokenBucket.js` — Implement from Scratch)
+`createTokenBucketLimiter({ capacity = 10, refillRatePerSec = 1, clock })` -> `{ consume(key, cost = 1), prune(), size() }`
+- New keys start with `capacity` tokens at `lastRefillMs = now`.
+- On `.consume(key, cost)`:
+  1. Replenish lazily: `tokens = Math.min(capacity, tokens + ((now - lastRefillMs) / 1000) * refillRatePerSec)`
+  2. If `tokens >= cost`: deduct `tokens -= cost`, persist, and return:
+     `{ allowed: true, remaining: Math.floor(tokens), resetAtMs, retryAfterSeconds: 0 }`
+  3. If `tokens < cost`: persist replenished `tokens` without deducting, return:
+     `{ allowed: false, remaining: 0, resetAtMs, retryAfterSeconds: Math.ceil((cost - tokens) / refillRatePerSec) }`
+- `.prune()` removes idle buckets that have fully refilled (`tokens >= capacity`) and returns the pruned count.
 
 ### 3. Rate Limit Middleware (`src/middleware/rateLimitMiddleware.js`)
-- Evaluates `keyGenerator(req)` combined with `routeKey` rather than a single global bucket.
-- Sets `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` on responses, plus `Retry-After` and **`429 Too Many Requests`** when denied.
+- Builds key via `${routeKey}:${keyGenerator(req)}` (never one shared global bucket).
+- Sets headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` on handled responses, plus `Retry-After` and **`429`** on denial.
 
-### 4. Authentication, Validation & Error Redaction (`auth.js`, `authorize.js`, `requestValidator.js`, `errorHandler.js`)
-- Reject unsigned `alg: "none"` JWT tokens and enforce strict `HS256` signature & expiry verification (`401`).
-- Never invoke `next()` twice inside middleware (`requestValidator.js`).
-- When `NODE_ENV === "production"`, `errorHandler` must redact internal stack traces and raw non-`AppError` error messages from HTTP `500` responses.
+### 4. Auth, Validation & Timeouts (`auth.js`, `authorize.js`, `requestValidator.js`, `timeout.js`)
+- `authenticate`: Enforces `algorithms: ["HS256"]` to reject unsigned `alg: "none"` JWTs and checks expiration -> **`401`**.
+- `validateCreateOrder`: Must call `next(new AppError(400, ...))` **once** (never invoke `next()` twice on invalid bodies).
+- `createTimeoutMiddleware`: Triggers `controller.abort()` when `timeoutMs` fires and guards both timeout callback and late downstream writes against `res.headersSent` / completed responses.
 
-### 5. TTL Cache & Deep Clone (`memoryCache.js`, `deepClone.js`)
-- `createMemoryCache`: Honors `clock.now()` against entry expiration (`ttlMs`), implements `.invalidatePrefix(prefix)` deleting matching keys, and deep-clones both reads and writes.
-- `deepClone(value, seen = new WeakMap())`: Recursively clones nested plain objects, arrays, `Date`, `Map`, and `Set` while tracking circular references cleanly via `WeakMap` so mutating returned cached objects cannot poison cache state.
+### 5. TTL Cache & Cycle-Safe Deep Clone (`cache/memoryCache.js`, `utils/deepClone.js`)
+- `createMemoryCache({ defaultTtlMs = 30_000, clock })`:
+  - `.get(key)`: Deletes expired entries (`now >= expiresAt`) returning `null`; returns a `deepClone` of cached value so caller mutations cannot corrupt stored cache state.
+  - `.set(key, value, ttlMs)`: Stores a `deepClone` with expiration timestamp.
+  - `.invalidatePrefix(prefix)`: Removes every key matching `key.startsWith(prefix)` and returns deleted count.
+- `deepClone(value, seen = new WeakMap())`:
+  - Recursively clones plain objects, arrays, `Date`, `Map`, and `Set` while handling circular references safely via `seen` `WeakMap`.
 
-### 6. Resilience & Timeouts (`circuitBreaker.js`, `retryClient.js`, `timeout.js`)
-- **`CircuitBreaker`:** Binds `.execute` safely so detached calls (`const exec = breaker.execute`) retain `this` context; transitions `OPEN` -> `HALF_OPEN` after `resetTimeoutMs`; resets to `CLOSED` with `failures = 0` on a successful `HALF_OPEN` probe.
-- **`executeWithRetry`:** Retries idempotent HTTP methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`) OR `POST` requests carrying an explicit `Idempotency-Key` header; never retries un-idempotent `POST` mutations lacking `Idempotency-Key`.
-- **`createTimeoutMiddleware`:** Calls `controller.abort()` on deadline, checks `res.headersSent` / response completion state cleanly to avoid `ERR_HTTP_HEADERS_SENT`.
+### 6. Circuit Breaker & Idempotent Retries (`resilience/circuitBreaker.js`, `resilience/retryClient.js`)
+- **`CircuitBreaker`:** Binds `.execute` so detached invocation (`const exec = breaker.execute; await exec(...)`) works without losing `this`. Transitions `OPEN` -> `HALF_OPEN` after `resetTimeoutMs`; resets to `CLOSED` with `failures = 0` when a `HALF_OPEN` attempt succeeds.
+- **`executeWithRetry`:** Retries idempotent HTTP methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`) or `POST` requests supplying a non-empty `Idempotency-Key` header (case-insensitive); never retries unsafe `POST` requests lacking `Idempotency-Key`.
 
 ---
 
@@ -108,16 +90,13 @@ api-gateway/
 npm test
 ```
 
-No Docker service containers, Redis server, or external database are needed beyond standard Node.js runtime dependencies (`npm install` -> `npm test`).
+Pure Node.js + Vitest + Supertest (no Docker services or external DBs required). New helper files may be added under `src/**`.
 
 ---
 
 ## Locked (Read-Only) Paths
 
-You **cannot modify** these paths during the assessment:
 - `README.md`
 - `test/**`
 - `vitest.config.js`, `package.json`, `package-lock.json`
 - `buildgrid.json`
-
-New helper files may be added under `src/**`.

@@ -7,85 +7,180 @@
 
 ## Overview
 
-MovieDB is a movie catalog and review REST API backed by MongoDB (via Mongoose) with an interactive preview storefront. You are inheriting an existing Express service whose search filtering, input validation, duplicate-review protection, and per-IP rate limiting do not yet satisfy production requirements.
+MovieDB is a movie catalog and review REST API backed by MongoDB (via Mongoose) with an interactive preview storefront. Use the file explorer on the left to inspect `backend/` modules (`models/`, `controllers/`, `routes/`, `middleware/`, `utils/`).
 
-Your task is to diagnose and fix the backend behavior across routes, controllers, middleware, and utilities so that all **5 verification tests** pass without breaking existing endpoints or frontend rendering.
-
----
-
-## Repository Structure
-
-```text
-moviedb/
-├── backend/
-│   ├── app.js                     # createApp({ rateLimiter, rateLimitMax, rateLimitWindowMs, now })
-│   ├── previewSeed.js             # Sample catalog seed for live preview
-│   ├── controllers/
-│   │   └── movieController.js     # Catalog list, search, movie create, review create
-│   ├── middleware/
-│   │   ├── errorHandler.js        # Central JSON error handler
-│   │   └── rateLimiter.js         # Per-IP fixed-window rate limiter factory
-│   ├── models/
-│   │   └── Movie.js               # Movie & embedded Review Mongoose schema
-│   ├── routes/
-│   │   └── movieRoutes.js         # /api/movies routes
-│   └── utils/
-│       └── escapeRegex.js         # Regex escaping helper
-├── frontend/                      # Read-only preview UI (locked)
-│   ├── index.html
-│   └── app.js
-└── test/                          # Automated grading & verification suite (locked)
-    └── movie.test.js
-```
+Your goal is to diagnose and fix search filtering, input validation, duplicate-review protection, and per-IP fixed-window rate limiting so that all **5 verification tests** pass without modifying any locked files.
 
 ---
 
 ## Data Model (`Movie`)
 
-| Field | Type | Constraints / Notes |
+| Field | Type | Rules & Notes |
 | --- | --- | --- |
-| `title` | `String` | Required, trimmed, indexed |
+| `title` | `String` | Required, non-empty, trimmed, indexed |
 | `cast` | `String[]` | Trimmed actor names |
-| `genres` | `String[]` | Trimmed genre labels |
-| `releaseYear` | `Number` | Required (`1888`–`2100`) |
-| `rating` | `Number` | Average score `0`–`10` (rounded to 1 decimal place on review updates) |
-| `reviews` | `Review[]` | `{ reviewerName, rating (1–10), comment }` |
+| `genres` | `String[]` | Trimmed genre strings |
+| `releaseYear` | `Number` | Required integer (`1888`–`2100`) |
+| `rating` | `Number` | Average score `0`–`10` (default `0`, rounded to 2 decimals via `Math.round(avg * 100) / 100`) |
+| `reviews` | `Review[]` | `{ reviewerName (required, trimmed), rating (1–10), comment }` |
 
 ---
 
-## API Specification & Requirements
+## API Contracts & Expected Responses
 
-### 1. Catalog Listing — `GET /api/movies`
-- Returns `{ movies }` sorted in descending order by rating.
+### Error Response Format
+All `4xx` / `5xx` responses return JSON with an `error` message:
 
-### 2. Search & Filtering — `GET /api/movies/search`
-Query parameters: `q`, `genre`, `minYear`, `maxYear`
-- **Text query (`q`):** Performs a case-insensitive partial match against both `title` and elements of `cast`. Leading/trailing whitespace must be trimmed and special regex metacharacters (e.g., `(`, `)`, `[`, `+`, `*`, `?`, `.`) must be safely escaped so malformed input never throws `SyntaxError`.
-- **Genre filter (`genre`):** Restricts results to movies whose `genres` include the requested genre.
-- **Release year bounds (`minYear`, `maxYear`):** Filters inclusive range (`$gte` / `$lte`). When both are supplied and `minYear > maxYear`, return **`400 Bad Request`**.
-- **Combined filters:** All supplied filters (`q`, `genre`, year bounds) must hold simultaneously (`$and`).
-- Results are ordered by `rating` descending (`{ rating: -1 }`).
+```json
+{
+  "error": "Descriptive validation or conflict message"
+}
+```
 
-### 3. Movie Creation — `POST /api/movies`
-Body: `{ title, cast?, genres?, releaseYear, rating? }`
-- Validates non-empty `title`, valid `releaseYear` (`1888`–`2100`), and `rating` within `0`–`10` (if provided).
-- Invalid payloads must respond with **`400 Bad Request`**. Valid creations respond with **`201 Created`** and `{ movie }`.
+---
 
-### 4. Review Submission — `POST /api/movies/:id/reviews`
-Body: `{ reviewerName, rating, comment? }`
-- Validates `:id` as a valid MongoDB `ObjectId` (`400 Bad Request` if invalid, `404 Not Found` if missing).
-- Validates non-empty `reviewerName` and `rating` in `1`–`10` (`400 Bad Request`).
-- Prevents duplicate reviews by the same `reviewerName` (case-insensitive / trimmed equality check on the movie) with **`409 Conflict`**.
-- Recalculates the movie's average `rating` (rounded to 1 decimal place) and returns **`201 Created`** with the updated `{ movie }`.
+### 1. List All Movies — `GET /api/movies`
+
+Returns the entire catalog sorted by `rating` descending, then `releaseYear` descending, then `title` ascending.
+
+- **`200 OK` Response:**
+```json
+{
+  "movies": [
+    {
+      "_id": "66f1a2b3c4d5e6f7a8b9c0d1",
+      "title": "Inception",
+      "cast": ["Leonardo DiCaprio", "Joseph Gordon-Levitt"],
+      "genres": ["Sci-Fi", "Thriller"],
+      "releaseYear": 2010,
+      "rating": 8.8,
+      "reviews": []
+    }
+  ],
+  "total": 1
+}
+```
+
+---
+
+### 2. Search & Filter Movies — `GET /api/movies/search`
+
+Rate-limited per client IP. Supports combinable query parameters:
+
+| Query Param | Type | Behavior |
+| --- | --- | --- |
+| `q` | `string` | Trimmed, case-insensitive partial match against `title` OR `cast` array elements. Regex special characters (`(`, `)`, `[`, `+`, `*`, `?`, `.`) must be safely escaped. |
+| `genre` | `string` | Trimmed exact genre match inside `genres`. |
+| `minYear` | `integer` | Inclusive lower bound (`releaseYear >= minYear`). |
+| `maxYear` | `integer` | Inclusive upper bound (`releaseYear <= maxYear`). |
+
+- All provided filters apply simultaneously (`$and` semantics), sorted by `{ rating: -1, releaseYear: -1, title: 1 }`.
+- **`200 OK` Response:** `{ "movies": [...], "total": <number> }`
+- **`400 Bad Request`:** Non-integer `minYear` / `maxYear`, or `minYear > maxYear`:
+```json
+{
+  "error": "minYear cannot exceed maxYear"
+}
+```
+
+---
+
+### 3. Create Movie — `POST /api/movies`
+
+Rate-limited per client IP.
+
+- **Request Body:**
+```json
+{
+  "title": "Interstellar",
+  "cast": ["Matthew McConaughey", "Anne Hathaway"],
+  "genres": ["Sci-Fi", "Drama"],
+  "releaseYear": 2014,
+  "rating": 8.7
+}
+```
+- **Validation Rules:**
+  - `title`: required non-empty string after `.trim()`.
+  - `releaseYear`: required integer in `[1888, 2100]`.
+  - `rating` (optional): finite number in `[0, 10]`.
+- **`201 Created` Response:**
+```json
+{
+  "movie": {
+    "_id": "66f1a2b3c4d5e6f7a8b9c0d2",
+    "title": "Interstellar",
+    "cast": ["Matthew McConaughey", "Anne Hathaway"],
+    "genres": ["Sci-Fi", "Drama"],
+    "releaseYear": 2014,
+    "rating": 8.7,
+    "reviews": []
+  }
+}
+```
+- **`400 Bad Request` Response:** `{ "error": "..." }`
+
+---
+
+### 4. Add Movie Review — `POST /api/movies/:id/reviews`
+
+Rate-limited per client IP.
+
+- **Request Body:**
+```json
+{
+  "reviewerName": "Alice",
+  "rating": 9,
+  "comment": "Brilliant score and pacing."
+}
+```
+- **Validation & Deduplication Rules:**
+  - `:id` must be a valid MongoDB `ObjectId` -> **`400`** otherwise; missing movie -> **`404`**.
+  - `reviewerName`: required non-empty trimmed string; `rating`: number in `[1, 10]` -> **`400`** otherwise.
+  - Prevents duplicate reviews by the same `reviewerName` (trimmed, case-insensitive comparison against existing `movie.reviews`) -> **`409 Conflict`**.
+  - Recalculates `movie.rating` as the mean across all reviews rounded to 2 decimal places.
+- **`201 Created` Response:**
+```json
+{
+  "movie": {
+    "_id": "66f1a2b3c4d5e6f7a8b9c0d2",
+    "title": "Interstellar",
+    "rating": 9,
+    "reviews": [
+      {
+        "reviewerName": "Alice",
+        "rating": 9,
+        "comment": "Brilliant score and pacing."
+      }
+    ]
+  }
+}
+```
+- **`409 Conflict` Response:**
+```json
+{
+  "error": "Reviewer has already reviewed this movie"
+}
+```
+
+---
 
 ### 5. Per-IP Fixed-Window Rate Limiting
-Applied to `/api/movies/search`, `POST /api/movies`, and `POST /api/movies/:id/reviews`:
-- Isolates counters per client IP address (`X-Forwarded-For` / `req.ip`) and supports the injectable `now` clock helper from `createApp`.
-- Emits standard response headers on handled requests:
-  - `X-RateLimit-Limit`
-  - `X-RateLimit-Remaining`
-- Rejects traffic exceeding `maxRequests` within `windowMs` with **`429 Too Many Requests`** and sets a positive integer `Retry-After` header (in seconds).
-- Resets quota cleanly once the window expires.
+
+Applies to `GET /api/movies/search`, `POST /api/movies`, and `POST /api/movies/:id/reviews`.
+
+- Supports `createApp({ rateLimitMax, rateLimitWindowMs, now })` clock injection.
+- Extracts client IP from `X-Forwarded-For` (first comma-separated entry, trimmed) or falls back to `req.ip`.
+- **Headers emitted on every rate-limited response:**
+  - `X-RateLimit-Limit`: configured max requests per window
+  - `X-RateLimit-Remaining`: requests left (`>= 0`)
+- **`429 Too Many Requests` (when requests in current window exceed limit):**
+  - Additional Header: `Retry-After: "<integer seconds >= 1>"`
+```json
+{
+  "error": "Too many requests, please retry later"
+}
+```
+- Counters reset once `now() >= windowResetAt`.
 
 ---
 
@@ -95,17 +190,14 @@ Applied to `/api/movies/search`, `POST /api/movies`, and `POST /api/movies/:id/r
 npm test
 ```
 
-Ensure `MONGO_URI` (or test database configuration used by Vitest) points to a reachable MongoDB instance when running outside BuildGrid containers. Inside BuildGrid, MongoDB and preview services are managed automatically.
+Inside BuildGrid containers, MongoDB and preview services are managed automatically. New files may be created under `backend/**`.
 
 ---
 
 ## Locked (Read-Only) Paths
 
-You **cannot modify** these paths during the assessment:
 - `README.md`
 - `test/**`
 - `frontend/**`
 - `package.json`, `package-lock.json`
 - `buildgrid.json`
-
-New helper files may be added under `backend/**`.

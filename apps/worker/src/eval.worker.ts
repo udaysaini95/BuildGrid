@@ -6,8 +6,81 @@ import {
 } from "@buildgrid/shared";
 import { Worker } from "bullmq";
 import { prisma, redisConnection, redisPublisher } from "./clients.js";
-import { runInSandboxContainer } from "./dockerRunner.js";
+import { type DockerRunResult, runInSandboxContainer } from "./dockerRunner.js";
 import { workerEnv } from "./env.js";
+
+export interface NormalizedTestRow {
+  testCaseDefId: string | null;
+  title: string;
+  status: "PASSED" | "FAILED" | "SKIPPED";
+  durationMs: number | null;
+  failureSummary: string | null;
+}
+
+export function normalizeEvaluationResults(
+  defs: Array<{ id: string; title: string }>,
+  result: Pick<DockerRunResult, "testResults" | "terminalStatus" | "safeLogs" | "totalCount">
+): {
+  normalizedResults: NormalizedTestRow[];
+  passedCount: number;
+  totalCount: number;
+} {
+  const defsByTitle = new Map(defs.map((tc) => [tc.title, tc]));
+  const reportedByTitle = new Map(result.testResults.map((tr) => [tr.title, tr]));
+
+  const defaultFailureSummary =
+    result.terminalStatus === "TIMED_OUT"
+      ? "Execution timed out"
+      : result.safeLogs.trim()
+        ? `Suite failed before running this test:\n${result.safeLogs.slice(-900)}`
+        : "Test suite failed before executing this test case.";
+
+  const normalizedResults: NormalizedTestRow[] =
+    defs.length > 0
+      ? [
+          ...defs.map((tc) => {
+            const matched = reportedByTitle.get(tc.title);
+            if (matched) {
+              return {
+                testCaseDefId: tc.id,
+                title: matched.title,
+                status: matched.status,
+                durationMs: matched.durationMs,
+                failureSummary: matched.failureSummary,
+              };
+            }
+            return {
+              testCaseDefId: tc.id,
+              title: tc.title,
+              status: "FAILED" as const,
+              durationMs: null,
+              failureSummary: defaultFailureSummary,
+            };
+          }),
+          ...result.testResults
+            .filter((tr) => !defsByTitle.has(tr.title))
+            .map((tr) => ({
+              testCaseDefId: null,
+              title: tr.title,
+              status: tr.status,
+              durationMs: tr.durationMs,
+              failureSummary: tr.failureSummary,
+            })),
+        ]
+      : result.testResults.map((tr) => ({
+          testCaseDefId: null,
+          title: tr.title,
+          status: tr.status,
+          durationMs: tr.durationMs,
+          failureSummary: tr.failureSummary,
+        }));
+
+  const passedCount = normalizedResults.filter((r) => r.status === "PASSED").length;
+  const totalCount =
+    defs.length > 0 ? Math.max(defs.length, result.totalCount) : result.totalCount;
+
+  return { normalizedResults, passedCount, totalCount };
+}
 
 async function publishEvent(runId: string, event: EvalStreamEvent): Promise<void> {
   await redisPublisher.publish(evalEventChannel(runId), JSON.stringify(event));
@@ -73,34 +146,10 @@ export function createEvaluationWorker(): Worker<EvalJobPayload> {
 
         await setRunStatus(runId, "COLLECTING");
 
-        const defsByTitle = new Map(
-          session.assessment.testCases.map((tc) => [tc.title, tc])
+        const { normalizedResults, passedCount, totalCount } = normalizeEvaluationResults(
+          session.assessment.testCases,
+          result
         );
-
-        // If container crashed/timed out before running any tests, synthesize FAILED rows from definitions
-        const normalizedResults =
-          result.testResults.length > 0
-            ? result.testResults.map((tr) => ({
-                testCaseDefId: defsByTitle.get(tr.title)?.id ?? null,
-                title: tr.title,
-                status: tr.status,
-                durationMs: tr.durationMs,
-                failureSummary: tr.failureSummary,
-              }))
-            : session.assessment.testCases.map((tc) => ({
-                testCaseDefId: tc.id,
-                title: tc.title,
-                status: "FAILED" as const,
-                durationMs: null,
-                failureSummary:
-                  result.terminalStatus === "TIMED_OUT"
-                    ? "Execution timed out"
-                    : result.safeLogs.slice(0, 500),
-              }));
-
-        const totalCount =
-          result.totalCount > 0 ? result.totalCount : session.assessment.testCases.length;
-        const passedCount = result.passedCount;
 
         await prisma.$transaction(async (tx) => {
           await tx.testResult.deleteMany({ where: { evaluationRunId: runId } });

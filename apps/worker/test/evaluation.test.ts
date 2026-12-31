@@ -10,7 +10,7 @@ import { Queue } from "bullmq";
 import { createAutoSubmitWorker } from "../src/autoSubmit.worker.js";
 import { prisma, redisConnection, redisPublisher } from "../src/clients.js";
 import { runInSandboxContainer } from "../src/dockerRunner.js";
-import { createEvaluationWorker } from "../src/eval.worker.js";
+import { createEvaluationWorker, normalizeEvaluationResults } from "../src/eval.worker.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOLUTION_DIR = path.resolve(__dirname, "../../../solutions/moviedb-search");
@@ -400,4 +400,33 @@ export async function addMovieReview(_req, res) { return res.status(404).json({}
     where: { id: assessment.repositoryVersionId },
   });
   assert.equal(refreshedRepo?.validationStatus, "VALIDATED");
+});
+
+test("normalizeEvaluationResults marks un-run tests from crashed suites as FAILED", () => {
+  const defs = [
+    { id: "d1", title: "Test A" },
+    { id: "d2", title: "Test B" },
+    { id: "d3", title: "Test C" },
+  ];
+  const normalized = normalizeEvaluationResults(defs, {
+    terminalStatus: "FAILED_TESTS",
+    safeLogs: "Error: Cannot find module './cache/redisCache.js'",
+    totalCount: 1,
+    testResults: [
+      {
+        title: "Test A",
+        status: "PASSED",
+        durationMs: 4,
+        failureSummary: null,
+      },
+    ],
+  });
+
+  assert.equal(normalized.totalCount, 3);
+  assert.equal(normalized.passedCount, 1);
+  assert.equal(normalized.normalizedResults.length, 3);
+  assert.equal(normalized.normalizedResults[0]?.status, "PASSED");
+  assert.equal(normalized.normalizedResults[1]?.status, "FAILED");
+  assert.equal(normalized.normalizedResults[2]?.status, "FAILED");
+  assert.match(normalized.normalizedResults[1]?.failureSummary ?? "", /Cannot find module/);
 });

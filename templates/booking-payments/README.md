@@ -7,108 +7,148 @@
 
 ## Overview
 
-SeatVault is an event ticketing, seat reservation, and payment processing platform designed around high-concurrency inventory contention and ACID database transactions.
+SeatVault is an event ticketing, seat reservation, and payment processing platform designed around overlapping concurrent bookings and multi-document MongoDB ACID transactions. Use the file explorer on the left to inspect `backend/` (`services/`, `controllers/`, `models/`, `middleware/`) and `frontend/src/`.
 
-You are inheriting a production-style codebase with race conditions on seat locking, broken MongoDB session propagation and transaction error handling, missing payment idempotency and gateway retry rules, incomplete refund calculation tiers, authorization bugs, and React UI synchronization flaws. Fix all issues so all **32 verification tests** pass.
+Fix all seat concurrency races, MongoDB session propagation & rollback defects, payment idempotency & retry bugs, tiered refund rules, authorization checks, and React seat-selector bugs so all **32 tests** pass.
 
 ---
 
-## Repository Structure
+## Core Data Models & Mock Gateway
 
-```text
-booking-payments/
-├── backend/
-│   ├── app.js                             # Express entrypoint
-│   ├── previewSeed.js                     # Preview events seed
-│   ├── config/constants.js                # JWT settings
-│   ├── controllers/
-│   │   ├── authController.js
-│   │   ├── bookingController.js
-│   │   ├── eventController.js
-│   │   └── paymentController.js
-│   ├── middleware/
-│   │   ├── auth.js                        # JWT verification & requireRole
-│   │   └── errorHandler.js
-│   ├── models/
-│   │   ├── User.js
-│   │   ├── Event.js
-│   │   ├── Booking.js
-│   │   └── PaymentTransaction.js
-│   ├── routes/
-│   │   ├── authRoutes.js
-│   │   ├── bookingRoutes.js
-│   │   ├── eventRoutes.js
-│   │   └── paymentRoutes.js
-│   ├── services/
-│   │   ├── bookingService.js              # Transactional reservation & cancellation
-│   │   ├── paymentService.js              # Idempotent charge & gateway retries
-│   │   └── refundService.js               # Tiered refund calculation
-│   └── utils/
-│       ├── appError.js
-│       ├── asyncHandler.js
-│       └── mockPaymentGateway.js          # Deterministic payment gateway (locked)
-├── frontend/
-│   └── src/
-│       ├── App.jsx                        # Seat map, checkout, booking list UI
-│       └── api/client.js
-└── test/                                  # Verification suite (locked)
-    ├── bookingConcurrency.test.js
-    ├── cancellationsAndAuth.test.js
-    ├── frontend.test.jsx
-    ├── paymentsIdempotency.test.js
-    └── transactionsRollback.test.js
+| Model | Key Fields | Indexes & State |
+| --- | --- | --- |
+| `Event` | `title`, `venue`, `eventDate`, `seatLabels[]`, `takenSeats[]`, `totalSeats`, `availableSeats`, `priceCents`, `currency`, `status` (`ACTIVE` \| `CANCELLED`) | All prices in integer cents |
+| `Booking` | `userId`, `eventId`, `seats[]`, `quantity`, `totalCents`, `status` (`PENDING` \| `CONFIRMED` \| `CANCELLED` \| `FAILED`), `paymentStatus` (`UNPAID` \| `SUCCEEDED` \| `FAILED` \| `REFUNDED`), `idempotencyKey` | Partial unique index on `{ userId, idempotencyKey }` |
+| `PaymentTransaction` | `bookingId`, `userId`, `amountCents`, `refundedCents`, `currency`, `paymentToken`, `providerTxId`, `providerRefundId`, `idempotencyKey`, `status`, `failureReason` | Unique index on `{ userId, idempotencyKey }` |
+
+### Mock Payment Gateway (`backend/utils/mockPaymentGateway.js` — Locked)
+| `paymentToken` Pattern | Gateway Behavior |
+| --- | --- |
+| `tok_decline*` | Immediate failure (`statusCode: 402`, `code: "CARD_DECLINED"`, `retryable: false`) — **do not retry** |
+| `tok_flaky_<N>*` | Fails first `N` attempts (`statusCode: 503`, `retryable: true`), then succeeds |
+| `tok_always_transient*` | Always fails (`statusCode: 503`, `retryable: true`) |
+| Any other valid token | Succeeds deterministically with `providerTxId` |
+
+---
+
+## Error Response Contract
+
+```json
+{
+  "error": "Error message",
+  "code": "ERROR_CODE"
+}
+```
+Expired or malformed JWT Bearer tokens must be rejected with **`401 Unauthorized`**.
+
+---
+
+## API Contracts & Expected Responses
+
+### 1. Bookings & Concurrency — `/api/bookings` (Authenticated)
+
+- **`POST /api/bookings`**
+  - Request headers/body: optional `Idempotency-Key` header (or `idempotencyKey` body field):
+```json
+{
+  "eventId": "66f1...",
+  "seats": ["A1", "A2"],
+  "idempotencyKey": "req-key-123",
+  "confirmImmediately": false,
+  "paymentToken": "tok_visa"
+}
+```
+  - **Rules & Invariants:**
+    - Rejects empty array, duplicate seat labels (`["A1", "A1"]`), or seat labels not in `event.seatLabels` with **`400`**.
+    - Locks seats atomically with `availableSeats >= seats.length` and `takenSeats: { $nin: seats }`. Overlapping concurrent `Promise.all` requests for the same seat let strictly **one** buyer succeed and return **`409 Conflict`** to losers; `availableSeats` must never become negative.
+    - Enforces `idempotencyKey` per `req.user.id`: duplicate/concurrent requests return the existing booking (**`200 OK`** with `deduplicated: true`) instead of double-reserving seats.
+    - Every query and write inside a transaction must receive `{ session }`, await `abortTransaction()` on any failure, never confirm a booking if `confirmImmediately` payment fails, and never return `2xx` on a rolled-back transaction.
+  - **`201 Created` Response (`200 OK` when `deduplicated: true`):**
+```json
+{
+  "booking": {
+    "_id": "...",
+    "userId": "...",
+    "eventId": "...",
+    "seats": ["A1", "A2"],
+    "quantity": 2,
+    "totalCents": 10000,
+    "status": "PENDING",
+    "paymentStatus": "UNPAID",
+    "idempotencyKey": "req-key-123"
+  },
+  "deduplicated": false
+}
+```
+
+- **`GET /api/bookings`** -> **`200 OK`:** `{ "bookings": [...] }` (caller's own bookings only).
+- **`GET /api/bookings/:id`** -> **`200 OK`:** `{ "booking": { ... } }` (**`403 Forbidden`** if owned by another user).
+
+---
+
+### 2. Payments & Idempotency — `/api/payments` (Authenticated)
+
+- **`POST /api/payments/initiate`** — `{ bookingId, idempotencyKey? }` (or `Idempotency-Key` header):
+  - Rejects non-owner with **`403`** and invalid states (`CONFIRMED` / `CANCELLED`) with **`409`**.
+  - **`201 Created`** (`200` if `deduplicated: true`): `{ "transaction": { ..., "status": "PENDING" }, "deduplicated": false }`
+
+- **`POST /api/payments/confirm`** — `{ bookingId, paymentToken, idempotencyKey?, maxRetries? }` (or `Idempotency-Key` header):
+  - Prevents paying for another user's booking (**`403`**) or re-paying an already `CONFIRMED` / `CANCELLED` booking (**`409`**).
+  - Enforces `idempotencyKey` concurrency lock so simultaneous `Promise.all` confirmations call `mockPaymentGateway.charge` **at most once** and return `{ transaction, booking, deduplicated: true }`.
+  - Retries `retryable: true` transient `503` errors cleanly within `maxRetries`; aborts immediately on `retryable: false` (`402`) without extra gateway charge calls, persisting `PaymentTransaction.status = "FAILED"` and `Booking.paymentStatus = "FAILED"` (while `Booking.status` remains unconfirmed).
+  - **`200 OK` Response on Success:**
+```json
+{
+  "transaction": {
+    "_id": "...",
+    "bookingId": "...",
+    "amountCents": 10000,
+    "status": "SUCCEEDED",
+    "providerTxId": "tx_..."
+  },
+  "booking": {
+    "_id": "...",
+    "status": "CONFIRMED",
+    "paymentStatus": "SUCCEEDED"
+  },
+  "deduplicated": false
+}
 ```
 
 ---
 
-## Core Data Models & Gateway Behavior
+### 3. Cancellations & Tiered Refunds — `POST /api/bookings/:id/cancel` (Authenticated)
 
-- **`Event`:** `title`, `venue`, `eventDate`, `seatLabels[]`, `takenSeats[]`, `totalSeats`, `availableSeats`, `priceCents`, `currency`, `status` (`ACTIVE` | `CANCELLED`).
-- **`Booking`:** `userId`, `eventId`, `seats[]`, `quantity`, `totalCents`, `status` (`PENDING` | `CONFIRMED` | `CANCELLED` | `FAILED`), `paymentStatus` (`UNPAID` | `SUCCEEDED` | `FAILED` | `REFUNDED`), `idempotencyKey`. Partial unique index on `{ userId, idempotencyKey }`.
-- **`PaymentTransaction`:** `bookingId`, `userId`, `amountCents`, `refundedCents`, `currency`, `paymentToken`, `providerTxId`, `providerRefundId`, `idempotencyKey`, `status` (`PENDING` | `SUCCEEDED` | `FAILED` | `REFUNDED`). Unique index on `{ userId, idempotencyKey }`.
-
-### Deterministic Mock Payment Gateway (`backend/utils/mockPaymentGateway.js` — locked)
-- `tok_decline*` -> Throws non-retryable `402` (`retryable: false`).
-- `tok_flaky_<N>*` -> Throws retryable `503` (`retryable: true`) on first `N` attempts for a key, then succeeds.
-- `tok_always_transient*` -> Always throws retryable `503` (`retryable: true`).
-- Any other token -> Succeeds deterministically.
+- Rejects non-owner (**`403`**) and already-cancelled bookings (**`409`**) without double-restoring seats.
+- Atomically inside a single transaction: sets `Booking.status = "CANCELLED"`, releases `seats` via `$pullAll` + `$inc availableSeats`, calculates refund tier (`calculateRefundCents(totalCents, eventDate, now)`), and refunds via `mockPaymentGateway.refund` when applicable. Any mid-transaction error rolls back both seat restoration and status changes.
+- **Tiered Refund Schedule (`hoursBeforeEvent = (eventDate - now) / 3600000`):**
+  - `hours >= 48`: **`100%`** of `totalCents`
+  - `24 <= hours < 48`: **`50%`** of `totalCents` (`Math.floor(totalCents / 2)`)
+  - `hours < 24`: **`0`** cents (seats are still released)
+- **`200 OK` Response:**
+```json
+{
+  "booking": { "_id": "...", "status": "CANCELLED", "paymentStatus": "REFUNDED" },
+  "refundCents": 5000
+}
+```
 
 ---
 
-## API Specification & Business Rules
+### 4. Events & Admin Inventory — `/api/events`
 
-### 1. Bookings & Atomic Concurrency (`/api/bookings`, authenticated)
-- `POST /api/bookings` (`{ eventId, seats, paymentToken?, idempotencyKey? }`):
-  - Validates non-empty array of **distinct** valid `seatLabels` belonging to the event (**`400`** otherwise).
-  - Enforces atomic conditional updates: checks `availableSeats >= seats.length` and `takenSeats: { $nin: seats }` so two overlapping `Promise.all` requests can never double-book a seat or drive `availableSeats` below `0` (**`409 Conflict`** on contention/insufficient inventory).
-  - Honors `idempotencyKey` scoped to `req.user.id` so concurrent duplicate booking requests return the same booking without double-deducting inventory.
-  - Propagates the active MongoDB `ClientSession` (`{ session }`) into every query/write inside the transaction, awaits `abortTransaction()` on any failure (including mid-flight errors or declined payments), never confirms a booking if payment fails, and never responds with `2xx` when a transaction fails.
-- `GET /api/bookings` & `GET /api/bookings/:id` — Strictly scoped to owning user (**`403`** on non-owner detail lookup).
+- **`GET /api/events`** -> `200 OK`: `{ "events": [...] }`
+- **`GET /api/events/:id`** -> `200 OK`: `{ "event": { ... } }`
+- **`PATCH /api/events/:id/inventory`** (`ADMIN` role required — `403` for regular `USER`) — `{ delta }`:
+  - Atomically adjusts `totalSeats` and `availableSeats`; concurrent reductions serialize safely and reject any delta that would lower `totalSeats` below `takenSeats.length` with **`409 Conflict`**.
+  - **`200 OK` Response:** `{ "event": { ... } }`
 
-### 2. Payments & Idempotency (`/api/payments`, authenticated)
-- `POST /api/payments/initiate` & `POST /api/payments/confirm` (`{ bookingId, paymentToken, idempotencyKey }`):
-  - Enforces booking ownership (**`403`** if another user's booking) and state validity (`PENDING`/`UNPAID` only — re-paying `CONFIRMED` or `CANCELLED` returns **`409`**).
-  - Enforces `idempotencyKey` uniqueness (including under overlapping `Promise.all` payment confirmations) so the gateway is charged **at most once** per key.
-  - Retries `retryable: true` transient gateway errors (`503`) up to bounded attempts; immediately aborts on `retryable: false` declines (`402`) without extra charge calls.
-  - Persists `FAILED` `PaymentTransaction` status while keeping booking unconfirmed on decline; updates both `PaymentTransaction` (`SUCCEEDED`) and `Booking` (`CONFIRMED` / `paymentStatus: "SUCCEEDED"`) atomically on success.
+---
 
-### 3. Cancellations & Tiered Refunds (`POST /api/bookings/:id/cancel`, `refundService.js`)
-- Rejects double cancellation (**`409 Conflict`**) without inflating event inventory twice.
-- Executes cancellation, seat restoration (`$pull` + `$inc availableSeats`), refund transaction update, and booking status transition inside one ACID transaction so mid-transaction errors roll back completely.
-- **Tiered Refund Policy (`calculateRefundCents(totalCents, eventDate, now)`):**
-  - `>= 48 hours` before `eventDate`: **100%** of `totalCents`
-  - `>= 24 hours` and `< 48 hours` before `eventDate`: **50%** of `totalCents` (integer cents floor)
-  - `< 24 hours` before `eventDate`: **0%** (`0` cents), while still restoring seats atomically
-
-### 4. Authentication & Admin Inventory (`/api/auth`, `/api/events`)
-- Rejects expired or malformed JWT Bearer tokens with **`401 Unauthorized`**.
-- `PATCH /api/events/:id/inventory` (`ADMIN` role only -> **`403`** for `USER`):
-  - Concurrently safe capacity adjustment that rejects reductions pushing `totalSeats` below currently taken seats (**`409 Conflict`**).
-
-### 5. React Seat Selector (`frontend/src/App.jsx`)
-- Disables checkout submit button while a request is in flight to block double-clicks.
-- Clears stale `selectedSeats` whenever switching active events.
-- Keeps remaining seat counts, status badges, and error alerts synchronized after payment failures and cancellations.
+### 5. React Frontend Requirements (`frontend/src/App.jsx`)
+- Disables the submit button (`Book Selected`) while checkout is in flight to block duplicate clicks/submissions.
+- Clears stale `selectedSeats` whenever switching the active event.
+- Displays server errors (`role="alert"`) and keeps seat inventory & booking status badges (`CONFIRMED`, `CANCELLED`, etc.) synced after payment failures and cancellations.
 
 ---
 
@@ -118,18 +158,15 @@ booking-payments/
 npm test
 ```
 
-Vitest automatically starts a single-node MongoDB Replica Set via `test/helpers/globalSetup.js` so multi-document ACID transactions execute cleanly.
+Vitest manages an isolated MongoDB Replica Set automatically via `test/helpers/globalSetup.js`. New helper files may be added under `backend/**` and `frontend/src/**`.
 
 ---
 
 ## Locked (Read-Only) Paths
 
-You **cannot modify** these paths during the assessment:
 - `README.md`
 - `test/**`
 - `frontend/index.html`, `frontend/src/main.jsx`
 - `backend/utils/mockPaymentGateway.js`
 - `vitest.config.js`, `package.json`, `package-lock.json`
 - `buildgrid.json`
-
-New files may be added under `backend/**` and `frontend/src/**`.
