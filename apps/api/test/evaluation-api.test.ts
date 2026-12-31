@@ -6,10 +6,19 @@ import { prisma } from "../src/lib/prisma.js";
 import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 test("Evaluation API: Run Tests 20s cooldown, in-flight lock, idempotent Submit, and IDOR access", async (t) => {
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const email = `eval-api-${suffix}@buildgrid.dev`;
   const otherEmail = `eval-other-${suffix}@buildgrid.dev`;
@@ -44,6 +53,7 @@ test("Evaluation API: Run Tests 20s cooldown, in-flight lock, idempotent Submit,
         await prisma.assessmentSession.deleteMany({ where: { id: { in: sessionIds } } });
       }
     }
+    await cleanupEmailArtifacts([email, otherEmail]);
     await prisma.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
     await app.close();
     await evaluationQueue.close();
@@ -52,19 +62,19 @@ test("Evaluation API: Run Tests 20s cooldown, in-flight lock, idempotent Submit,
     redis.disconnect();
   });
 
-  const regRes = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email, password: "Password123!", displayName: "Eval API Tester" },
+  const regBody = await registerVerifiedTestUser(app, capturedOtps, {
+    email,
+    password: "Password123!",
+    displayName: "Eval API Tester",
   });
-  const token = (regRes.json() as { accessToken: string }).accessToken;
+  const token = regBody.accessToken;
 
-  const regOther = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: otherEmail, password: "Password123!", displayName: "Other User" },
+  const regOther = await registerVerifiedTestUser(app, capturedOtps, {
+    email: otherEmail,
+    password: "Password123!",
+    displayName: "Other User",
   });
-  const otherToken = (regOther.json() as { accessToken: string }).accessToken;
+  const otherToken = regOther.accessToken;
 
   const startRes = await app.inject({
     method: "POST",

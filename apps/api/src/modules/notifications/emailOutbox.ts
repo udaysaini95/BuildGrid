@@ -73,6 +73,49 @@ export async function queueWelcomeEmailTx(
   };
 }
 
+export interface OtpOutboxInput {
+  challengeId: string;
+  version: number;
+  sentAtMs: number;
+  email: string;
+  displayName: string;
+  code: string;
+  expiresMinutes: number;
+}
+
+export async function queueOtpEmailTx(
+  tx: Prisma.TransactionClient,
+  input: OtpOutboxInput
+): Promise<QueuedDeliveryRef> {
+  const idempotencyKey = `otp:${input.challengeId}:${input.version}:${input.sentAtMs}`;
+  const cleanName = input.displayName.trim() || "Developer";
+  const delivery = await tx.emailDelivery.upsert({
+    where: { idempotencyKey },
+    update: {},
+    create: {
+      userId: null,
+      type: "EMAIL_OTP",
+      templateKey: "email-otp-v1",
+      recipientEmail: input.email.trim().toLowerCase(),
+      subject: `${input.code} is your BuildGrid verification code`,
+      payloadJson: {
+        displayName: cleanName,
+        code: input.code,
+        expiresMinutes: input.expiresMinutes,
+      },
+      idempotencyKey,
+      status: "PENDING",
+      providerName: env.EMAIL_PROVIDER,
+    },
+    select: { id: true, idempotencyKey: true },
+  });
+
+  return {
+    deliveryId: delivery.id,
+    idempotencyKey: delivery.idempotencyKey,
+  };
+}
+
 /**
  * Best-effort immediate enqueue after commit. If Redis fails momentarily,
  * the worker's 30s Outbox Sweeper picks up the PENDING EmailDelivery row.

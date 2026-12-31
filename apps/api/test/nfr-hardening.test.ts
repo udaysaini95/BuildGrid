@@ -12,6 +12,10 @@ import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
 import { loadOrSynthesizeManifest } from "../src/modules/repositories/templateLoader.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MONOREPO_ROOT = path.resolve(__dirname, "../../..");
@@ -27,7 +31,12 @@ test("NFR & Admin Hardening: RBAC, release gate, payload limits, double-submit C
   let createdCustomAssessmentId: string | null = null;
   let createdCustomRepoId: string | null = null;
 
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
   const strictRateApp = await buildApp({
     authRateLimitMax: 3,
     rateLimitNamespace: `nfr-${suffix}`,
@@ -88,6 +97,7 @@ test("NFR & Admin Hardening: RBAC, release gate, payload limits, double-submit C
         .catch(() => {});
     }
 
+    await cleanupEmailArtifacts([candEmail, adminEmail]);
     await prisma.user.deleteMany({
       where: { email: { in: [candEmail, adminEmail] } },
     });
@@ -109,20 +119,18 @@ test("NFR & Admin Hardening: RBAC, release gate, payload limits, double-submit C
   assert.ok(String(healthRes.headers["permissions-policy"]).includes("camera=()"));
 
   // Register Candidate & Admin user
-  const candReg = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: candEmail, password: "Password123!", displayName: "Candidate" },
+  const candReg = await registerVerifiedTestUser(app, capturedOtps, {
+    email: candEmail,
+    password: "Password123!",
+    displayName: "Candidate",
   });
-  assert.equal(candReg.statusCode, 201);
-  const candToken = (candReg.json() as { accessToken: string }).accessToken;
+  const candToken = candReg.accessToken;
 
-  const adminReg = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: adminEmail, password: "Password123!", displayName: "Admin" },
+  await registerVerifiedTestUser(app, capturedOtps, {
+    email: adminEmail,
+    password: "Password123!",
+    displayName: "Admin",
   });
-  assert.equal(adminReg.statusCode, 201);
 
   await prisma.user.update({
     where: { email: adminEmail },

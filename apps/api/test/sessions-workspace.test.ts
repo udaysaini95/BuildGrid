@@ -6,15 +6,25 @@ import { autoSubmitQueue, evaluationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { renderFallbackPreviewSvg } from "../src/modules/repositories/previewSnapshot.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt limit", async (t) => {
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const emailA = `cand-a-${suffix}@buildgrid.dev`;
   const emailB = `cand-b-${suffix}@buildgrid.dev`;
 
   t.after(async () => {
+    await cleanupEmailArtifacts([emailA, emailB]);
     await prisma.user.deleteMany({ where: { email: { in: [emailA, emailB] } } });
     await app.close();
     await evaluationQueue.close();
@@ -23,21 +33,19 @@ test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt 
     redis.disconnect();
   });
 
-  const regA = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: emailA, password: "Password123!", displayName: "Candidate A" },
+  const regA = await registerVerifiedTestUser(app, capturedOtps, {
+    email: emailA,
+    password: "Password123!",
+    displayName: "Candidate A",
   });
-  assert.equal(regA.statusCode, 201);
-  const tokenA = (regA.json() as { accessToken: string }).accessToken;
+  const tokenA = regA.accessToken;
 
-  const regB = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: emailB, password: "Password123!", displayName: "Candidate B" },
+  const regB = await registerVerifiedTestUser(app, capturedOtps, {
+    email: emailB,
+    password: "Password123!",
+    displayName: "Candidate B",
   });
-  assert.equal(regB.statusCode, 201);
-  const tokenB = (regB.json() as { accessToken: string }).accessToken;
+  const tokenB = regB.accessToken;
 
   // 1. Start attempt 1 for User A
   const startRes = await app.inject({

@@ -1,5 +1,6 @@
 import {
   NOTIFICATION_QUEUE_NAME,
+  OTP_EXPIRY_SECONDS,
   type NotificationJobPayload,
   toNotificationBullJobId,
 } from "@buildgrid/shared";
@@ -14,6 +15,21 @@ export async function sweepPendingEmailOutbox(
   minAgeMs = SWEEP_AGE_MS
 ): Promise<number> {
   const cutoff = new Date(Date.now() - minAgeMs);
+  const otpValidCutoff = new Date(Date.now() - OTP_EXPIRY_SECONDS * 1000);
+
+  // Never dispatch already-expired OTP emails stuck in outbox
+  await prisma.emailDelivery.updateMany({
+    where: {
+      type: "EMAIL_OTP",
+      status: "PENDING",
+      createdAt: { lt: otpValidCutoff },
+    },
+    data: {
+      status: "FAILED",
+      lastError: "OTP expired before delivery",
+    },
+  });
+
   const rows = await prisma.emailDelivery.findMany({
     where: {
       status: "PENDING",
@@ -43,7 +59,7 @@ export async function sweepPendingEmailOutbox(
         data: { kind: "SEND_EMAIL", deliveryId: row.id },
         opts: {
           jobId: toNotificationBullJobId(row.idempotencyKey),
-          priority: row.type === "WELCOME" ? 1 : 10,
+          priority: row.type === "WELCOME" || row.type === "EMAIL_OTP" ? 1 : 10,
           attempts: 5,
           backoff: { type: "exponential", delay: 5000 },
           removeOnComplete: 500,

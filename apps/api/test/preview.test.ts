@@ -14,6 +14,10 @@ import {
 import { PreviewOrchestrator } from "../src/modules/preview/previewManager.js";
 import { createPreviewProxyServer } from "../src/modules/preview/previewProxy.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 const FIXED_CONTROLLER = `import { Movie } from "../models/Movie.js";
 
@@ -64,7 +68,12 @@ export async function addMovieReview(req, res) {
 
 test("Phase 2 Virtual Browser: lazy boot, live sync, Reset DB, origin headers, capacity 503, idle sleep & re-wake", async (t) => {
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
 
   const orchestrator = new PreviewOrchestrator({
     idleTimeoutMs: 1800,
@@ -110,6 +119,7 @@ test("Phase 2 Virtual Browser: lazy boot, live sync, Reset DB, origin headers, c
       }
     }
 
+    await cleanupEmailArtifacts([emailA, emailB]);
     await prisma.user.deleteMany({ where: { email: { in: [emailA, emailB] } } });
     await app.close();
     await evaluationQueue.close();
@@ -118,21 +128,21 @@ test("Phase 2 Virtual Browser: lazy boot, live sync, Reset DB, origin headers, c
     redis.disconnect();
   });
 
-  const regA = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: emailA, password: "Password123!", displayName: "Preview Cand A" },
+  const regA = await registerVerifiedTestUser(app, capturedOtps, {
+    email: emailA,
+    password: "Password123!",
+    displayName: "Preview Cand A",
   });
-  const tokenA = (regA.json() as { accessToken: string }).accessToken;
-  const userAId = (regA.json() as { user: { id: string } }).user.id;
+  const tokenA = regA.accessToken;
+  const userAId = regA.user.id;
 
-  const regB = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: emailB, password: "Password123!", displayName: "Preview Cand B" },
+  const regB = await registerVerifiedTestUser(app, capturedOtps, {
+    email: emailB,
+    password: "Password123!",
+    displayName: "Preview Cand B",
   });
-  const tokenB = (regB.json() as { accessToken: string }).accessToken;
-  const userBId = (regB.json() as { user: { id: string } }).user.id;
+  const tokenB = regB.accessToken;
+  const userBId = regB.user.id;
 
   const startA = await app.inject({
     method: "POST",

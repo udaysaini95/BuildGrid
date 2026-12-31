@@ -1,11 +1,69 @@
 import { z } from "zod";
 
+export const OTP_EXPIRY_SECONDS = 600;
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_MAX_RESENDS = 5;
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "10minutemail.com",
+  "10minutemail.net",
+  "dispostable.com",
+  "fakeinbox.com",
+  "getnada.com",
+  "guerrillamail.com",
+  "guerrillamailblock.com",
+  "maildrop.cc",
+  "mailinator.com",
+  "mohmal.com",
+  "sharklasers.com",
+  "temp-mail.org",
+  "tempmail.com",
+  "tempmail.net",
+  "throwawaymail.com",
+  "trashmail.com",
+  "yopmail.com",
+]);
+
+export function isDisposableEmail(email: string): boolean {
+  const atIndex = email.lastIndexOf("@");
+  if (atIndex === -1) return false;
+  const domain = email.slice(atIndex + 1).trim().toLowerCase();
+  if (!domain) return false;
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) return true;
+  for (const blocked of DISPOSABLE_EMAIL_DOMAINS) {
+    if (domain.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
+
 export const RegisterSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(255),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(80),
 });
 export type RegisterInput = z.infer<typeof RegisterSchema>;
+
+export const VerifyRegisterOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(255),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Verification code must be 6 digits"),
+});
+export type VerifyRegisterOtpInput = z.infer<typeof VerifyRegisterOtpSchema>;
+
+export const ResendRegisterOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(255),
+});
+export type ResendRegisterOtpInput = z.infer<typeof ResendRegisterOtpSchema>;
+
+export interface RegisterOtpPendingResponse {
+  verificationRequired: true;
+  email: string;
+  expiresInSec: number;
+  resendCooldownSec: number;
+}
 
 export const LoginSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(255),

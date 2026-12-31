@@ -25,6 +25,12 @@ export interface WelcomeEmailPayload {
   handle: string;
 }
 
+export interface EmailOtpEmailPayload {
+  displayName: string;
+  code: string;
+  expiresMinutes: number;
+}
+
 export interface NewAssessmentEmailPayload {
   assessmentId: string;
   slug: string;

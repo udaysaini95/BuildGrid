@@ -10,6 +10,10 @@ import type { AiModelProvider } from "../src/modules/ai-tutor/geminiClient.js";
 import { indexRepositoryVersion } from "../src/modules/ai-tutor/repoIndexer.service.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
 import { readTemplateFiles } from "../src/modules/repositories/templateLoader.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 test("AI Tutor: AST call-graph, pgvector indexing, latest-code context, and 4-layer guardrails", async (t) => {
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
@@ -85,12 +89,18 @@ export async function searchMovies(req, res) {
   assert.ok(indexed.edgesCount > 0);
   assert.equal(indexed.embedded, true);
 
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const email = `ai-cand-${suffix}@buildgrid.dev`;
   const otherEmail = `ai-other-${suffix}@buildgrid.dev`;
 
   t.after(async () => {
+    await cleanupEmailArtifacts([email, otherEmail]);
     await prisma.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
     await app.close();
     await evaluationQueue.close();
@@ -99,20 +109,20 @@ export async function searchMovies(req, res) {
     redis.disconnect();
   });
 
-  const regRes = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email, password: "Password123!", displayName: "AI Candidate" },
+  const regBody = await registerVerifiedTestUser(app, capturedOtps, {
+    email,
+    password: "Password123!",
+    displayName: "AI Candidate",
   });
-  const token = (regRes.json() as { accessToken: string }).accessToken;
-  const userId = (regRes.json() as { user: { id: string } }).user.id;
+  const token = regBody.accessToken;
+  const userId = regBody.user.id;
 
-  const regOther = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: otherEmail, password: "Password123!", displayName: "Other" },
+  const regOther = await registerVerifiedTestUser(app, capturedOtps, {
+    email: otherEmail,
+    password: "Password123!",
+    displayName: "Other",
   });
-  const otherToken = (regOther.json() as { accessToken: string }).accessToken;
+  const otherToken = regOther.accessToken;
 
   const startRes = await app.inject({
     method: "POST",

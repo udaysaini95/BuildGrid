@@ -58,6 +58,8 @@ test("Notification Worker: priority send, idempotent claim, fan-out filtering, d
   const { worker, queue } = createNotificationWorker({ emailProvider: memoryProvider });
 
   const emailWelcome = `wk-welcome-${suffix}@buildgrid.dev`;
+  const emailOtp = `wk-otp-${suffix}@buildgrid.dev`;
+  const emailOtpExpired = `wk-otp-exp-${suffix}@buildgrid.dev`;
   const emailOptIn = `wk-optin-${suffix}@buildgrid.dev`;
   const emailOptOut = `wk-optout-${suffix}@buildgrid.dev`;
   const emailSuppressed = `wk-suppressed-${suffix}@buildgrid.dev`;
@@ -67,6 +69,8 @@ test("Notification Worker: priority send, idempotent claim, fan-out filtering, d
   const emailSweeper = `wk-sweeper-${suffix}@buildgrid.dev`;
   const allTestEmails = [
     emailWelcome,
+    emailOtp,
+    emailOtpExpired,
     emailOptIn,
     emailOptOut,
     emailSuppressed,
@@ -106,6 +110,8 @@ test("Notification Worker: priority send, idempotent claim, fan-out filtering, d
 
     for (const key of [
       toNotificationBullJobId(`welcome:${createdUserIds[0] ?? ""}`),
+      `otp_${suffix}`,
+      `otp_exp_${suffix}`,
       `permfail_${suffix}`,
       `quota_${suffix}`,
       `sweeper_${suffix}`,
@@ -118,6 +124,7 @@ test("Notification Worker: priority send, idempotent claim, fan-out filtering, d
       await prisma.userEmailPreference.deleteMany({ where: { userId: { in: createdUserIds } } });
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
     }
+    await prisma.emailDelivery.deleteMany({ where: { recipientEmail: { in: allTestEmails } } });
     await prisma.emailSuppression.deleteMany({ where: { email: { in: allTestEmails } } });
 
     await setupQueue.close();
@@ -362,4 +369,68 @@ test("Notification Worker: priority send, idempotent claim, fan-out filtering, d
     return row?.status === "SENT";
   });
   assert.equal(sentMessages.filter((m) => m.to === emailSweeper).length, 1);
+
+  // 6. EMAIL_OTP pre-user send renders code, succeeds with userId=null, and redacts plaintext OTP in DB
+  const otpRow = await prisma.emailDelivery.create({
+    data: {
+      userId: null,
+      type: "EMAIL_OTP",
+      templateKey: "email-otp-v1",
+      recipientEmail: emailOtp,
+      subject: "482910 is your BuildGrid verification code",
+      payloadJson: {
+        displayName: "OTP Tester",
+        code: "482910",
+        expiresMinutes: 10,
+      },
+      idempotencyKey: `otp:${suffix}`,
+      status: "PENDING",
+      providerName: "memory-test",
+    },
+  });
+
+  await queue.add(
+    "send-email",
+    { kind: "SEND_EMAIL", deliveryId: otpRow.id },
+    { jobId: `otp_${suffix}`, priority: 1 }
+  );
+
+  await waitForCondition(async () => {
+    const row = await prisma.emailDelivery.findUnique({ where: { id: otpRow.id } });
+    return row?.status === "SENT";
+  });
+
+  const sentOtpMsg = sentMessages.find((m) => m.to === emailOtp);
+  assert.ok(sentOtpMsg, "Expected OTP email to be delivered");
+  assert.match(sentOtpMsg.html, /482910/);
+  assert.match(sentOtpMsg.text, /482910/);
+
+  const otpAfter = await prisma.emailDelivery.findUnique({ where: { id: otpRow.id } });
+  const storedOtpPayload = otpAfter?.payloadJson as { code?: string };
+  assert.equal(storedOtpPayload?.code, "[REDACTED]");
+
+  // Expired OTP (>10 min old) stranded in PENDING must be marked FAILED by sweeper instead of sent late
+  const expiredOtpRow = await prisma.emailDelivery.create({
+    data: {
+      userId: null,
+      type: "EMAIL_OTP",
+      templateKey: "email-otp-v1",
+      recipientEmail: emailOtpExpired,
+      subject: "111222 is your BuildGrid verification code",
+      payloadJson: {
+        displayName: "Expired OTP",
+        code: "111222",
+        expiresMinutes: 10,
+      },
+      idempotencyKey: `otp:exp:${suffix}`,
+      status: "PENDING",
+      providerName: "memory-test",
+      createdAt: new Date(Date.now() - 15 * 60_000),
+    },
+  });
+
+  await sweepPendingEmailOutbox(queue, 30_000);
+  const expiredAfter = await prisma.emailDelivery.findUnique({ where: { id: expiredOtpRow.id } });
+  assert.equal(expiredAfter?.status, "FAILED");
+  assert.equal(sentMessages.some((m) => m.to === emailOtpExpired), false);
 });

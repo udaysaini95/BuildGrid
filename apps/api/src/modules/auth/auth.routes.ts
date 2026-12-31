@@ -1,4 +1,9 @@
-import { LoginSchema, RegisterSchema } from "@buildgrid/shared";
+import {
+  LoginSchema,
+  RegisterSchema,
+  ResendRegisterOtpSchema,
+  VerifyRegisterOtpSchema,
+} from "@buildgrid/shared";
 import type { FastifyInstance } from "fastify";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
@@ -7,9 +12,11 @@ import {
   createGoogleOAuthTransaction,
   exchangeGoogleCode,
   loginWithEmail,
-  registerWithEmail,
+  requestRegisterOtp,
+  resendRegisterOtp,
   revokeRefreshToken,
   rotateRefreshToken,
+  verifyRegisterOtp,
 } from "./auth.service.js";
 import {
   OAUTH_TX_COOKIE_NAME,
@@ -21,6 +28,7 @@ import {
 export interface AuthRoutesOptions {
   authRateLimitMax?: number;
   rateLimitNamespace?: string;
+  onOtpIssued?: (info: { email: string; code: string }) => void;
 }
 
 export async function authRoutes(
@@ -40,12 +48,36 @@ export async function authRoutes(
     { preHandler: authWriteLimiter },
     async (request, reply) => {
       const input = RegisterSchema.parse(request.body);
-      const session = await registerWithEmail(input);
+      const pending = await requestRegisterOtp(input, {
+        onOtpIssued: options.onOtpIssued,
+      });
+      return reply.status(202).send(pending);
+    }
+  );
+
+  app.post(
+    "/api/auth/register/verify-otp",
+    { preHandler: authWriteLimiter },
+    async (request, reply) => {
+      const input = VerifyRegisterOtpSchema.parse(request.body);
+      const session = await verifyRegisterOtp(input);
       setRefreshCookie(reply, session.rawRefreshToken);
       return reply.status(201).send({
         accessToken: session.accessToken,
         user: session.user,
       });
+    }
+  );
+
+  app.post(
+    "/api/auth/register/resend-otp",
+    { preHandler: authWriteLimiter },
+    async (request, reply) => {
+      const input = ResendRegisterOtpSchema.parse(request.body);
+      const result = await resendRegisterOtp(input, {
+        onOtpIssued: options.onOtpIssued,
+      });
+      return reply.status(200).send(result);
     }
   );
 

@@ -19,6 +19,7 @@ import { sessionsRoutes } from "./modules/sessions/sessions.routes.js";
 export interface BuildAppOptions {
   authRateLimitMax?: number;
   rateLimitNamespace?: string;
+  onOtpIssued?: (info: { email: string; code: string }) => void;
 }
 
 export async function buildApp(options: BuildAppOptions = {}) {
@@ -112,6 +113,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await app.register(authRoutes, {
     authRateLimitMax: options.authRateLimitMax,
     rateLimitNamespace: options.rateLimitNamespace,
+    onOtpIssued: options.onOtpIssued,
   });
   await app.register(profileRoutes);
   await app.register(assessmentsRoutes);

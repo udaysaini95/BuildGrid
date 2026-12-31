@@ -1,4 +1,8 @@
-import type { NewAssessmentEmailPayload, WelcomeEmailPayload } from "@buildgrid/shared";
+import type {
+  EmailOtpEmailPayload,
+  NewAssessmentEmailPayload,
+  WelcomeEmailPayload,
+} from "@buildgrid/shared";
 
 export interface RenderedEmail {
   subject: string;
@@ -158,6 +162,45 @@ export function renderNewAssessmentEmail(params: {
   ]
     .filter(Boolean)
     .join("\n");
+
+  return { subject, html, text };
+}
+
+export function renderOtpEmail(params: {
+  payload: EmailOtpEmailPayload;
+  webUrl: string;
+}): RenderedEmail {
+  const name = params.payload.displayName.trim() || "Developer";
+  const registerUrl = `${params.webUrl.replace(/\/+$/, "")}/register`;
+  const subject = `${params.payload.code} is your BuildGrid verification code`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Hi <strong style="color:#f4f4f5;">${escapeHtml(name)}</strong>,</p>
+    <p style="margin:0 0 16px;">Enter the 6-digit verification code below to finish creating your BuildGrid account:</p>
+    <div style="margin:0 0 18px;padding:16px 20px;border:1px solid rgba(16,185,129,0.35);background-color:#13161b;border-radius:10px;text-align:center;">
+      <span style="font-family:monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#34d399;">${escapeHtml(params.payload.code)}</span>
+    </div>
+    <p style="margin:0;font-size:13px;color:#a1a1aa;">This code expires in <strong style="color:#f4f4f5;">${params.payload.expiresMinutes} minutes</strong> and can only be used once. If you did not request this signup, you can safely ignore this email.</p>
+  `;
+
+  const html = wrapDarkEmailLayout({
+    preheader: `Your BuildGrid verification code is ${params.payload.code} (valid for ${params.payload.expiresMinutes} minutes).`,
+    heading: "Verify your email address",
+    bodyHtml,
+    ctaLabel: "Return to BuildGrid",
+    ctaUrl: registerUrl,
+    footerHtml:
+      "You received this security verification email because someone started creating a BuildGrid account with this address.",
+  });
+
+  const text = [
+    `Hi ${name},`,
+    "",
+    `Your BuildGrid verification code is: ${params.payload.code}`,
+    "",
+    `This code expires in ${params.payload.expiresMinutes} minutes and can only be used once.`,
+    "If you did not try to create a BuildGrid account, ignore this email.",
+  ].join("\n");
 
   return { subject, html, text };
 }

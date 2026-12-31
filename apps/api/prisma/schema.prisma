@@ -99,6 +99,7 @@ enum PolicyAction {
 enum EmailType {
   WELCOME
   NEW_ASSESSMENT
+  EMAIL_OTP
 }
 
 enum DeliveryStatus {
@@ -116,14 +117,15 @@ enum SuppressionReason {
 }
 
 model User {
-  id           String        @id @default(uuid())
-  email        String        @unique
-  passwordHash String?
-  googleId     String?       @unique
-  role         UserRole      @default(CANDIDATE)
-  status       AccountStatus @default(ACTIVE)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id              String        @id @default(uuid())
+  email           String        @unique
+  emailVerifiedAt DateTime?
+  passwordHash    String?
+  googleId        String?       @unique
+  role            UserRole      @default(CANDIDATE)
+  status          AccountStatus @default(ACTIVE)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   profile         UserProfile?
   refreshTokens   RefreshToken[]
@@ -378,7 +380,7 @@ model UserEmailPreference {
 
 model EmailDelivery {
   id                String         @id @default(uuid())
-  userId            String
+  userId            String?
   type              EmailType
   templateKey       String
   recipientEmail    String
@@ -396,10 +398,26 @@ model EmailDelivery {
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
   @@index([userId, createdAt])
+}
+
+model EmailOtpChallenge {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  displayName  String
+  passwordHash String
+  otpHash      String
+  attemptCount Int      @default(0)
+  resendCount  Int      @default(0)
+  expiresAt    DateTime
+  lastSentAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([expiresAt])
 }
 
 model EmailSuppression {

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  type EmailOtpEmailPayload,
   NOTIFICATION_QUEUE_NAME,
   type NewAssessmentEmailPayload,
   type NotificationJobPayload,
@@ -14,7 +15,11 @@ import {
   TransientEmailError,
   createConfiguredEmailProvider,
 } from "./email/providers.js";
-import { renderNewAssessmentEmail, renderWelcomeEmail } from "./email/templates.js";
+import {
+  renderNewAssessmentEmail,
+  renderOtpEmail,
+  renderWelcomeEmail,
+} from "./email/templates.js";
 import { workerEnv } from "./env.js";
 
 const FANOUT_BATCH_SIZE = 100;
@@ -94,7 +99,7 @@ export function createNotificationWorker(
 
     if (
       delivery.type === "NEW_ASSESSMENT" &&
-      delivery.user.emailPreference &&
+      delivery.user?.emailPreference &&
       !delivery.user.emailPreference.newAssessmentEmails
     ) {
       await prisma.emailDelivery.update({
@@ -115,8 +120,13 @@ export function createNotificationWorker(
         payload: delivery.payloadJson as unknown as WelcomeEmailPayload,
         webUrl: workerEnv.WEB_URL,
       });
+    } else if (delivery.type === "EMAIL_OTP") {
+      rendered = renderOtpEmail({
+        payload: delivery.payloadJson as unknown as EmailOtpEmailPayload,
+        webUrl: workerEnv.WEB_URL,
+      });
     } else {
-      const unsubToken = delivery.user.emailPreference?.unsubscribeToken;
+      const unsubToken = delivery.user?.emailPreference?.unsubscribeToken;
       unsubscribeUrl = unsubToken
         ? `${workerEnv.API_URL.replace(/\/+$/, "")}/api/notifications/unsubscribe?token=${encodeURIComponent(unsubToken)}`
         : undefined;
@@ -137,6 +147,11 @@ export function createNotificationWorker(
         unsubscribeUrl,
       });
 
+      const otpPayload =
+        delivery.type === "EMAIL_OTP"
+          ? (delivery.payloadJson as unknown as EmailOtpEmailPayload)
+          : null;
+
       await prisma.emailDelivery.update({
         where: { id: delivery.id },
         data: {
@@ -147,6 +162,15 @@ export function createNotificationWorker(
           lastError: null,
           nextRetryAt: null,
           sentAt: new Date(),
+          ...(otpPayload
+            ? {
+                payloadJson: {
+                  displayName: otpPayload.displayName,
+                  expiresMinutes: otpPayload.expiresMinutes,
+                  code: "[REDACTED]",
+                },
+              }
+            : {}),
         },
       });
     } catch (err) {

@@ -7,9 +7,18 @@ import { prisma } from "../src/lib/prisma.js";
 import { notificationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
 import { updateAssessmentStatus } from "../src/modules/admin/admin.service.js";
+import {
+  cleanupEmailArtifacts,
+  registerVerifiedTestUser,
+} from "./helpers/authTestHelper.js";
 
 test("Notifications E2E: welcome outbox on register, preferences CRUD, one-click unsubscribe, webhook HMAC suppression, and first-publish broadcast", async (t) => {
-  const app = await buildApp();
+  const capturedOtps = new Map<string, string>();
+  const app = await buildApp({
+    onOtpIssued: ({ email, code }) => {
+      capturedOtps.set(email, code);
+    },
+  });
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const email1 = `notify1-${suffix}@buildgrid.dev`;
   const email2 = `notify2-${suffix}@buildgrid.dev`;
@@ -52,7 +61,7 @@ test("Notifications E2E: welcome outbox on register, preferences CRUD, one-click
       await prisma.userEmailPreference.deleteMany({ where: { userId: { in: createdUserIds } } });
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
     }
-    await prisma.emailSuppression.deleteMany({ where: { email: { in: [email1, email2] } } });
+    await cleanupEmailArtifacts([email1, email2]);
 
     await app.close();
     await notificationQueue.close();
@@ -60,23 +69,25 @@ test("Notifications E2E: welcome outbox on register, preferences CRUD, one-click
     redis.disconnect();
   });
 
-  // 1. Registering creates UserEmailPreference + PENDING Welcome EmailDelivery row atomically
-  const reg1 = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: email1, password: "StrongPassword123!", displayName: "Notify One" },
+  // 1. Completing OTP verification creates UserEmailPreference + PENDING Welcome + OTP outbox rows
+  const body1 = await registerVerifiedTestUser(app, capturedOtps, {
+    email: email1,
+    password: "StrongPassword123!",
+    displayName: "Notify One",
   });
-  assert.equal(reg1.statusCode, 201, reg1.body);
-  const body1 = reg1.json() as { accessToken: string; user: { id: string } };
   createdUserIds.push(body1.user.id);
 
-  const reg2 = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email: email2, password: "StrongPassword123!", displayName: "Notify Two" },
+  const otpOutbox = await prisma.emailDelivery.findFirst({
+    where: { recipientEmail: email1, type: "EMAIL_OTP" },
   });
-  assert.equal(reg2.statusCode, 201, reg2.body);
-  const body2 = reg2.json() as { accessToken: string; user: { id: string } };
+  assert.ok(otpOutbox, "Expected EMAIL_OTP outbox row on signup");
+  assert.equal(otpOutbox.userId, null);
+
+  const body2 = await registerVerifiedTestUser(app, capturedOtps, {
+    email: email2,
+    password: "StrongPassword123!",
+    displayName: "Notify Two",
+  });
   createdUserIds.push(body2.user.id);
 
   const pref1 = await prisma.userEmailPreference.findUnique({
