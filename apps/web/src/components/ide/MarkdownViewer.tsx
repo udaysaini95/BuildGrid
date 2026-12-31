@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, useState } from "react";
 
 interface MarkdownViewerProps {
   content: string;
+  variant?: "document" | "compact";
 }
 
 type BlockNode =
@@ -243,7 +244,7 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
       out.push(
         <code
           key={key}
-          className="rounded border border-emerald-500/20 bg-[#111815] px-1.5 py-0.5 font-mono text-[12px] text-emerald-300"
+          className="break-words rounded border border-emerald-500/20 bg-[#111815] px-1.5 py-0.5 font-mono text-[0.9em] text-emerald-300"
         >
           {token.slice(1, -1)}
         </code>
@@ -309,7 +310,15 @@ function renderParagraphLines(text: string, keyPrefix: string): ReactNode {
   });
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+function CodeBlock({
+  lang,
+  code,
+  compact = false,
+}: {
+  lang: string;
+  code: string;
+  compact?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const isBoxTree = /[│├└─┌┐┘┬┴┼]/.test(code);
 
@@ -324,15 +333,19 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   }
 
   return (
-    <div className="my-4 overflow-hidden rounded-lg border border-[#202328] bg-[#0B0E11]">
-      <div className="flex items-center justify-between border-b border-[#202328] bg-[#101418] px-3 py-1.5">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+    <div
+      className={`${
+        compact ? "my-2" : "my-4"
+      } overflow-hidden rounded-lg border border-[#202328] bg-[#0B0E11]`}
+    >
+      <div className="flex items-center justify-between border-b border-[#202328] bg-[#101418] px-3 py-1">
+        <span className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-400">
           {lang || "text"}
         </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 transition hover:bg-[#191F24] hover:text-zinc-200"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-400 transition hover:bg-[#191F24] hover:text-zinc-200"
         >
           {copied ? (
             <>
@@ -351,12 +364,12 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         style={{
           fontFamily:
             "'Cascadia Mono', 'Consolas', 'SFMono-Regular', Menlo, Monaco, 'Liberation Mono', 'Courier New', monospace",
-          fontSize: "13px",
-          lineHeight: isBoxTree ? 1.15 : 1.55,
+          fontSize: compact ? "11.5px" : "13px",
+          lineHeight: isBoxTree ? 1.15 : compact ? 1.45 : 1.55,
           fontVariantLigatures: "none",
           fontFeatureSettings: '"liga" 0, "calt" 0',
         }}
-        className="overflow-x-auto p-3.5 text-zinc-200"
+        className={`overflow-x-auto ${compact ? "p-2.5" : "p-3.5"} text-zinc-200`}
       >
         <code>{code}</code>
       </pre>
@@ -367,21 +380,24 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 function renderListNode(
   node: { ordered: boolean; items: ListItem[] },
   keyPrefix: string,
-  nested = false
+  nested = false,
+  compact = false
 ): ReactNode {
   const Tag = node.ordered ? "ol" : "ul";
+  const spacing = nested ? "mt-1" : compact ? "my-1.5" : "my-3";
+  const textSize = compact ? "text-xs space-y-1 pl-4" : "text-sm space-y-1.5 pl-5";
   const cls = node.ordered
-    ? `${nested ? "mt-1.5" : "my-3"} list-decimal space-y-1.5 pl-6 text-sm leading-relaxed text-zinc-300 marker:font-mono marker:text-emerald-400`
-    : `${nested ? "mt-1.5" : "my-3"} list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-zinc-300 marker:text-emerald-500`;
+    ? `${spacing} list-decimal ${compact ? "space-y-1 pl-5 text-xs" : "space-y-1.5 pl-6 text-sm"} leading-relaxed text-zinc-300 marker:font-mono marker:text-emerald-400`
+    : `${spacing} list-disc ${textSize} leading-relaxed text-zinc-300 marker:text-emerald-500`;
 
   return (
     <Tag className={cls}>
       {node.items.map((item, idx) => (
-        <li key={`${keyPrefix}-li-${idx}`} className="pl-1">
+        <li key={`${keyPrefix}-li-${idx}`} className="pl-0.5 break-words">
           <span>{renderInline(item.text, `${keyPrefix}-t-${idx}`)}</span>
           {item.children.map((child, cIdx) => (
             <Fragment key={`${keyPrefix}-sub-${idx}-${cIdx}`}>
-              {renderListNode(child, `${keyPrefix}-sub-${idx}-${cIdx}`, true)}
+              {renderListNode(child, `${keyPrefix}-sub-${idx}-${cIdx}`, true, compact)}
             </Fragment>
           ))}
         </li>
@@ -390,129 +406,175 @@ function renderListNode(
   );
 }
 
-export function MarkdownViewer({ content }: MarkdownViewerProps) {
+export function MarkdownViewer({ content, variant = "document" }: MarkdownViewerProps) {
   const blocks = parseBlocks(content);
+  const compact = variant === "compact";
+
+  const articleBody = blocks.map((block, idx) => {
+    const key = `blk-${idx}`;
+    switch (block.type) {
+      case "heading": {
+        if (block.level === 1) {
+          return (
+            <h1
+              key={key}
+              className={
+                compact
+                  ? "mb-1.5 mt-2 first:mt-0 border-b border-[#202328] pb-1 text-sm font-semibold text-zinc-100"
+                  : "mb-3 border-b border-[#202328] pb-3 text-2xl font-semibold tracking-tight text-zinc-50"
+              }
+            >
+              {renderInline(block.text, key)}
+            </h1>
+          );
+        }
+        if (block.level === 2) {
+          return (
+            <h2
+              key={key}
+              className={
+                compact
+                  ? "mb-1.5 mt-2.5 first:mt-0 text-[13px] font-semibold text-zinc-100"
+                  : "mb-3 mt-7 border-b border-[#1A1F24] pb-2 text-lg font-semibold tracking-tight text-zinc-100"
+              }
+            >
+              {renderInline(block.text, key)}
+            </h2>
+          );
+        }
+        if (block.level === 3) {
+          return (
+            <h3
+              key={key}
+              className={
+                compact
+                  ? "mb-1 mt-2 first:mt-0 text-xs font-semibold text-emerald-300"
+                  : "mb-2 mt-5 text-[15px] font-semibold text-emerald-300"
+              }
+            >
+              {renderInline(block.text, key)}
+            </h3>
+          );
+        }
+        return (
+          <h4
+            key={key}
+            className={
+              compact
+                ? "mb-1 mt-1.5 first:mt-0 text-xs font-semibold text-zinc-200"
+                : "mb-1.5 mt-4 text-sm font-semibold text-zinc-200"
+            }
+          >
+            {renderInline(block.text, key)}
+          </h4>
+        );
+      }
+
+      case "hr":
+        return <hr key={key} className={compact ? "my-2.5 border-[#202328]" : "my-5 border-[#202328]"} />;
+
+      case "code":
+        return <CodeBlock key={key} lang={block.lang} code={block.code} compact={compact} />;
+
+      case "blockquote":
+        return (
+          <blockquote
+            key={key}
+            className={`${
+              compact ? "my-2 px-3 py-1.5 text-xs" : "my-4 px-4 py-2.5 text-sm"
+            } rounded-r-md border-l-2 border-emerald-500/70 bg-emerald-500/5 leading-relaxed text-zinc-300`}
+          >
+            {block.lines.map((ln, lIdx) => (
+              <p key={`${key}-q-${lIdx}`} className={lIdx > 0 ? "mt-1" : undefined}>
+                {renderInline(ln, `${key}-q-${lIdx}`)}
+              </p>
+            ))}
+          </blockquote>
+        );
+
+      case "table":
+        return (
+          <div
+            key={key}
+            className={`${
+              compact ? "my-2" : "my-4"
+            } overflow-x-auto rounded-lg border border-[#202328] bg-[#0B0E11]`}
+          >
+            <table
+              className={`w-full border-collapse text-left ${
+                compact ? "text-[11.5px]" : "text-[13px]"
+              }`}
+            >
+              <thead>
+                <tr className="border-b border-[#202328] bg-[#101418]">
+                  {block.headers.map((header, hIdx) => {
+                    const align = block.alignments[hIdx] ?? "left";
+                    return (
+                      <th
+                        key={`${key}-th-${hIdx}`}
+                        style={{ textAlign: align }}
+                        className={`${
+                          compact ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
+                        } font-semibold text-zinc-100`}
+                      >
+                        {renderInline(header, `${key}-th-${hIdx}`)}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A1E23]">
+                {block.rows.map((row, rIdx) => (
+                  <tr key={`${key}-tr-${rIdx}`} className="transition hover:bg-[#101418]/60">
+                    {block.headers.map((_, cIdx) => {
+                      const align = block.alignments[cIdx] ?? "left";
+                      return (
+                        <td
+                          key={`${key}-td-${rIdx}-${cIdx}`}
+                          style={{ textAlign: align }}
+                          className={`${
+                            compact ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
+                          } align-top leading-relaxed text-zinc-300`}
+                        >
+                          {renderInline(row[cIdx] ?? "", `${key}-td-${rIdx}-${cIdx}`)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+
+      case "list":
+        return (
+          <Fragment key={key}>{renderListNode(block, key, false, compact)}</Fragment>
+        );
+
+      case "paragraph":
+        return (
+          <p
+            key={key}
+            className={
+              compact
+                ? "my-1.5 first:mt-0 last:mb-0 break-words text-xs leading-relaxed text-zinc-300"
+                : "my-3 text-sm leading-7 text-zinc-300"
+            }
+          >
+            {renderParagraphLines(block.text, key)}
+          </p>
+        );
+    }
+  });
+
+  if (compact) {
+    return <div className="space-y-1 text-zinc-300">{articleBody}</div>;
+  }
 
   return (
     <div className="h-full overflow-y-auto bg-[#07090B] px-6 py-6 sm:px-8">
-      <article className="mx-auto max-w-4xl pb-12 text-zinc-300">
-        {blocks.map((block, idx) => {
-          const key = `blk-${idx}`;
-          switch (block.type) {
-            case "heading": {
-              if (block.level === 1) {
-                return (
-                  <h1
-                    key={key}
-                    className="mb-3 border-b border-[#202328] pb-3 text-2xl font-semibold tracking-tight text-zinc-50"
-                  >
-                    {renderInline(block.text, key)}
-                  </h1>
-                );
-              }
-              if (block.level === 2) {
-                return (
-                  <h2
-                    key={key}
-                    className="mb-3 mt-7 border-b border-[#1A1F24] pb-2 text-lg font-semibold tracking-tight text-zinc-100"
-                  >
-                    {renderInline(block.text, key)}
-                  </h2>
-                );
-              }
-              if (block.level === 3) {
-                return (
-                  <h3 key={key} className="mb-2 mt-5 text-[15px] font-semibold text-emerald-300">
-                    {renderInline(block.text, key)}
-                  </h3>
-                );
-              }
-              return (
-                <h4 key={key} className="mb-1.5 mt-4 text-sm font-semibold text-zinc-200">
-                  {renderInline(block.text, key)}
-                </h4>
-              );
-            }
-
-            case "hr":
-              return <hr key={key} className="my-5 border-[#202328]" />;
-
-            case "code":
-              return <CodeBlock key={key} lang={block.lang} code={block.code} />;
-
-            case "blockquote":
-              return (
-                <blockquote
-                  key={key}
-                  className="my-4 rounded-r-md border-l-2 border-emerald-500/70 bg-emerald-500/5 px-4 py-2.5 text-sm leading-relaxed text-zinc-300"
-                >
-                  {block.lines.map((ln, lIdx) => (
-                    <p key={`${key}-q-${lIdx}`} className={lIdx > 0 ? "mt-1" : undefined}>
-                      {renderInline(ln, `${key}-q-${lIdx}`)}
-                    </p>
-                  ))}
-                </blockquote>
-              );
-
-            case "table":
-              return (
-                <div
-                  key={key}
-                  className="my-4 overflow-x-auto rounded-lg border border-[#202328] bg-[#0B0E11]"
-                >
-                  <table className="w-full border-collapse text-left text-[13px]">
-                    <thead>
-                      <tr className="border-b border-[#202328] bg-[#101418]">
-                        {block.headers.map((header, hIdx) => {
-                          const align = block.alignments[hIdx] ?? "left";
-                          return (
-                            <th
-                              key={`${key}-th-${hIdx}`}
-                              style={{ textAlign: align }}
-                              className="px-3.5 py-2.5 font-semibold text-zinc-100"
-                            >
-                              {renderInline(header, `${key}-th-${hIdx}`)}
-                            </th>
-                          );
-                        })}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1A1E23]">
-                      {block.rows.map((row, rIdx) => (
-                        <tr key={`${key}-tr-${rIdx}`} className="transition hover:bg-[#101418]/60">
-                          {block.headers.map((_, cIdx) => {
-                            const align = block.alignments[cIdx] ?? "left";
-                            return (
-                              <td
-                                key={`${key}-td-${rIdx}-${cIdx}`}
-                                style={{ textAlign: align }}
-                                className="px-3.5 py-2.5 align-top leading-relaxed text-zinc-300"
-                              >
-                                {renderInline(row[cIdx] ?? "", `${key}-td-${rIdx}-${cIdx}`)}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              );
-
-            case "list":
-              return (
-                <Fragment key={key}>{renderListNode(block, key)}</Fragment>
-              );
-
-            case "paragraph":
-              return (
-                <p key={key} className="my-3 text-sm leading-7 text-zinc-300">
-                  {renderParagraphLines(block.text, key)}
-                </p>
-              );
-          }
-        })}
-      </article>
+      <article className="mx-auto max-w-4xl pb-12 text-zinc-300">{articleBody}</article>
     </div>
   );
 }

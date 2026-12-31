@@ -28,6 +28,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
+import { MarkdownViewer } from "@/components/ide/MarkdownViewer";
 import { useAuth } from "@/context/AuthContext";
 import { streamEvaluationRun } from "@/lib/sseClient";
 
@@ -962,7 +963,11 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                     </div>
                   )}
 
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
+                  {msg.sender === "USER" ? (
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  ) : (
+                    <MarkdownViewer content={msg.content} variant="compact" />
+                  )}
 
                   {msg.citations && msg.citations.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">

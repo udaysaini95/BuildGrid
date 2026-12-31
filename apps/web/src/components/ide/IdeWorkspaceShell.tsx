@@ -18,6 +18,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
+import { MarkdownViewer } from "@/components/ide/MarkdownViewer";
 
 const CodeEditor = dynamic(
   () => import("@/components/ide/CodeEditor").then((m) => m.CodeEditor),
@@ -455,7 +456,11 @@ export function IdeWorkspaceShell() {
                       ))}
                     </div>
                   )}
-                  <p>{m.text}</p>
+                  {m.sender === "USER" ? (
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                  ) : (
+                    <MarkdownViewer content={m.text} variant="compact" />
+                  )}
                   {m.citation && (
                     <button
                       type="button"
