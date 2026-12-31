@@ -1,5 +1,14 @@
 export const EVALUATION_QUEUE_NAME = "buildgrid-evaluation";
 export const AUTOSUBMIT_QUEUE_NAME = "buildgrid-autosubmit";
+export const NOTIFICATION_QUEUE_NAME = "buildgrid-notifications";
+
+/**
+ * BullMQ forbids `:` in custom jobIds; sanitize DB idempotency keys deterministically
+ * so API outbox, fan-out worker, and sweeper share identical deduplication IDs.
+ */
+export function toNotificationBullJobId(idempotencyKey: string): string {
+  return idempotencyKey.replace(/:/g, "_");
+}
 
 export function evalEventChannel(evaluationRunId: string): string {
   return `eval:events:${evaluationRunId}`;
@@ -19,6 +28,16 @@ export interface EvalJobPayload {
 export interface AutoSubmitJobPayload {
   sessionId: string;
 }
+
+export type NotificationJobPayload =
+  | {
+      kind: "SEND_EMAIL";
+      deliveryId: string;
+    }
+  | {
+      kind: "FANOUT_NEW_ASSESSMENT";
+      assessmentId: string;
+    };
 
 export type EvalStreamEvent =
   | {

@@ -33,6 +33,9 @@ const EnvSchema = z.object({
   PREVIEW_PUBLIC_URL: z.string().url().default("http://127.0.0.1:4100"),
   PREVIEW_IDLE_TIMEOUT_SEC: z.coerce.number().int().min(1).max(3600).default(600),
   PREVIEW_MAX_CONCURRENT_GLOBAL: z.coerce.number().int().min(1).max(50).default(5),
+  EMAIL_PROVIDER: z.enum(["console", "smtp", "resend"]).default("console"),
+  EMAIL_FROM: z.string().min(3).default("BuildGrid <noreply@buildgrid.local>"),
+  EMAIL_WEBHOOK_SECRET: z.string().optional().default(""),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

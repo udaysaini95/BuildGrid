@@ -96,6 +96,25 @@ enum PolicyAction {
   REFUSED
 }
 
+enum EmailType {
+  WELCOME
+  NEW_ASSESSMENT
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  SUPPRESSED
+  FAILED
+  DEAD_LETTER
+}
+
+enum SuppressionReason {
+  HARD_BOUNCE
+  SPAM_COMPLAINT
+}
+
 model User {
   id           String        @id @default(uuid())
   email        String        @unique
@@ -106,10 +125,12 @@ model User {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  profile       UserProfile?
-  refreshTokens RefreshToken[]
-  sessions      AssessmentSession[]
-  assessments   Assessment[]
+  profile         UserProfile?
+  refreshTokens   RefreshToken[]
+  sessions        AssessmentSession[]
+  assessments     Assessment[]
+  emailPreference UserEmailPreference?
+  emailDeliveries EmailDelivery[]
 }
 
 model UserProfile {
@@ -344,4 +365,45 @@ model AIMessage {
   conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+}
+
+model UserEmailPreference {
+  userId              String   @id
+  newAssessmentEmails Boolean  @default(true)
+  unsubscribeToken    String   @unique
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailDelivery {
+  id                String         @id @default(uuid())
+  userId            String
+  type              EmailType
+  templateKey       String
+  recipientEmail    String
+  subject           String
+  payloadJson       Json
+  idempotencyKey    String         @unique
+  status            DeliveryStatus @default(PENDING)
+  attemptCount      Int            @default(0)
+  maxAttempts       Int            @default(5)
+  providerName      String         @default("console")
+  providerMessageId String?
+  lastError         String?
+  nextRetryAt       DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model EmailSuppression {
+  email     String            @id
+  reason    SuppressionReason
+  createdAt DateTime          @default(now())
 }

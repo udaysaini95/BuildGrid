@@ -4,6 +4,7 @@ import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { evaluationQueue } from "../../lib/queues.js";
 import { indexRepositoryVersion } from "../ai-tutor/repoIndexer.service.js";
+import { enqueueNewAssessmentBroadcast } from "../notifications/emailOutbox.js";
 import { seedLocalTemplate } from "../repositories/repoImporter.service.js";
 
 export async function getAdminOverview() {
@@ -308,19 +309,53 @@ export async function updateAssessmentStatus(
     );
   }
 
-  const updated = await prisma.assessment.update({
-    where: { id: assessmentId },
-    data: {
-      status: nextStatus,
-      publishedAt: nextStatus === "PUBLISHED" ? assessment.publishedAt ?? new Date() : assessment.publishedAt,
-    },
-    select: {
-      id: true,
-      status: true,
-      publishedAt: true,
-      updatedAt: true,
-    },
-  });
+  const isFirstPublishAttempt =
+    nextStatus === "PUBLISHED" && assessment.publishedAt === null;
+
+  let shouldBroadcast = false;
+  let updated;
+
+  if (isFirstPublishAttempt) {
+    const now = new Date();
+    const claim = await prisma.assessment.updateMany({
+      where: { id: assessmentId, publishedAt: null },
+      data: {
+        status: "PUBLISHED",
+        publishedAt: now,
+      },
+    });
+    shouldBroadcast = claim.count === 1;
+    updated = await prisma.assessment.findUniqueOrThrow({
+      where: { id: assessmentId },
+      select: {
+        id: true,
+        status: true,
+        publishedAt: true,
+        updatedAt: true,
+      },
+    });
+  } else {
+    updated = await prisma.assessment.update({
+      where: { id: assessmentId },
+      data: {
+        status: nextStatus,
+        publishedAt:
+          nextStatus === "PUBLISHED"
+            ? assessment.publishedAt ?? new Date()
+            : assessment.publishedAt,
+      },
+      select: {
+        id: true,
+        status: true,
+        publishedAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  if (shouldBroadcast) {
+    await enqueueNewAssessmentBroadcast(updated.id);
+  }
 
   return { assessment: updated };
 }

@@ -12,6 +12,7 @@ import { assessmentsRoutes } from "./modules/assessments/assessments.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { evaluationRoutes } from "./modules/evaluation/evaluation.routes.js";
 import { previewRoutes } from "./modules/preview/preview.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { profileRoutes } from "./modules/profile/profile.routes.js";
 import { sessionsRoutes } from "./modules/sessions/sessions.routes.js";
 
@@ -119,6 +120,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await app.register(aiTutorRoutes);
   await app.register(adminRoutes);
   await app.register(previewRoutes);
+  await app.register(notificationsRoutes);
 
   return app;
 }

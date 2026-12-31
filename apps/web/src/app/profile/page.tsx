@@ -1,5 +1,7 @@
 "use client";
 
+import { EmailPreferencesCard } from "@/components/EmailPreferencesCard";
+
 import { AlertCircle, CheckCircle2, Github, Loader2, Save, Trophy, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -228,6 +230,7 @@ export default function ProfilePage() {
               Save Profile
             </button>
           </form>
+          <EmailPreferencesCard />
         </section>
 
         <section className="rounded-2xl border border-[#18221D] bg-[#0D1114] p-6 lg:col-span-3">

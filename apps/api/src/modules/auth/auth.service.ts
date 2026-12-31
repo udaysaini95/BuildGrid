@@ -5,6 +5,10 @@ import { env, isAllowlistedAdminEmail } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import {
+  enqueueEmailDeliveryJob,
+  queueWelcomeEmailTx,
+} from "../notifications/emailOutbox.js";
+import {
   type UserRole,
   generateOpaqueRefreshToken,
   hashRefreshToken,
@@ -109,8 +113,8 @@ export async function registerWithEmail(input: RegisterInput): Promise<IssuedAut
   const handle = await generateUniqueHandle(input.displayName || input.email.split("@")[0] || "dev");
   const initialRole: UserRole = isAllowlistedAdminEmail(input.email) ? "ADMIN" : "CANDIDATE";
 
-  const created = await prisma.$transaction(async (tx) => {
-    return tx.user.create({
+  const { created, deliveryRef } = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
       data: {
         email: input.email,
         passwordHash,
@@ -128,7 +132,18 @@ export async function registerWithEmail(input: RegisterInput): Promise<IssuedAut
         },
       },
     });
+
+    const deliveryRef = await queueWelcomeEmailTx(tx, {
+      userId: created.id,
+      email: created.email,
+      displayName: created.profile?.displayName ?? input.displayName,
+      handle: created.profile?.handle ?? handle,
+    });
+
+    return { created, deliveryRef };
   });
+
+  await enqueueEmailDeliveryJob(deliveryRef, 1);
 
   return issueNewTokenFamily(created);
 }
@@ -421,25 +436,39 @@ export async function exchangeGoogleCode(
   } else {
     const handle = await generateUniqueHandle(displayName);
     const initialRole: UserRole = isAllowlistedAdminEmail(normalizedEmail) ? "ADMIN" : "CANDIDATE";
-    user = await prisma.user.create({
-      data: {
-        email: normalizedEmail,
-        googleId: googleUser.sub,
-        role: initialRole,
-        profile: {
-          create: {
-            displayName,
-            handle,
-            avatarUrl: googleUser.picture ?? null,
+    const { created, deliveryRef } = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          googleId: googleUser.sub,
+          role: initialRole,
+          profile: {
+            create: {
+              displayName,
+              handle,
+              avatarUrl: googleUser.picture ?? null,
+            },
           },
         },
-      },
-      include: {
-        profile: {
-          select: { displayName: true, handle: true, avatarUrl: true },
+        include: {
+          profile: {
+            select: { displayName: true, handle: true, avatarUrl: true },
+          },
         },
-      },
+      });
+
+      const deliveryRef = await queueWelcomeEmailTx(tx, {
+        userId: created.id,
+        email: created.email,
+        displayName: created.profile?.displayName ?? displayName,
+        handle: created.profile?.handle ?? handle,
+      });
+
+      return { created, deliveryRef };
     });
+
+    user = created;
+    await enqueueEmailDeliveryJob(deliveryRef, 1);
   }
 
   return issueNewTokenFamily(user);

@@ -2,6 +2,7 @@ export * from "./adminSchemas.js";
 export * from "./aiSchemas.js";
 export * from "./authSchemas.js";
 export * from "./buildgridConfig.js";
+export * from "./notificationSchemas.js";
 export * from "./pathGuard.js";
 export * from "./previewSchemas.js";
 export * from "./queueContracts.js";
