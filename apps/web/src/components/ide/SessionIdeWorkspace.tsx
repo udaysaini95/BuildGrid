@@ -1139,12 +1139,13 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               </span>
             </div>
 
-            <div className="mb-3 max-h-52 space-y-1 overflow-y-auto">
+            <div className="mb-3 max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
               {data.assessment.testCases.map((tc) => {
                 const res = testResults[tc.title];
                 const isOpen = expandedTest === tc.id;
                 const passed = res?.status === "PASSED";
                 const failed = res?.status === "FAILED";
+                const hasDetails = Boolean(tc.briefSummary || res?.failureSummary);
 
                 return (
                   <div
@@ -1153,30 +1154,48 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   >
                     <button
                       type="button"
-                      onClick={() => setExpandedTest(isOpen ? null : tc.id)}
-                      className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left"
+                      onClick={() => hasDetails && setExpandedTest(isOpen ? null : tc.id)}
+                      className="flex w-full items-start justify-between gap-2 px-2.5 py-2 text-left transition hover:bg-[#101318]"
                     >
-                      <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex min-w-0 items-start gap-2">
                         {passed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                         ) : failed ? (
-                          <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
                         ) : (
-                          <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-zinc-700" />
+                          <span className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border border-zinc-700" />
                         )}
-                        <span className="truncate text-zinc-300">{tc.title}</span>
+                        <span className="break-words text-left leading-snug text-zinc-200">
+                          {tc.title}
+                        </span>
                       </span>
-                      {res?.failureSummary &&
-                        (isOpen ? (
-                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                        ))}
+                      <span className="mt-0.5 flex shrink-0 items-center gap-1.5">
+                        {res?.durationMs != null && (
+                          <span className="font-mono text-[10px] text-zinc-500">
+                            {res.durationMs}ms
+                          </span>
+                        )}
+                        {hasDetails &&
+                          (isOpen ? (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                          ))}
+                      </span>
                     </button>
-                    {isOpen && res?.failureSummary && (
-                      <pre className="max-h-28 overflow-auto border-t border-[#202328] px-2.5 py-2 font-mono text-[10.5px] text-rose-300">
-                        {res.failureSummary}
-                      </pre>
+                    {isOpen && hasDetails && (
+                      <div className="space-y-1.5 border-t border-[#202328] px-2.5 py-2">
+                        {tc.briefSummary && (
+                          <p className="text-[11px] leading-relaxed text-zinc-400">
+                            {tc.briefSummary}
+                          </p>
+                        )}
+                        {res?.failureSummary && (
+                          <pre className="max-h-28 overflow-auto rounded border border-rose-500/20 bg-rose-500/5 p-2 font-mono text-[10.5px] text-rose-300">
+                            {res.failureSummary}
+                          </pre>
+                        )}
+                      </div>
                     )}
                   </div>
                 );
