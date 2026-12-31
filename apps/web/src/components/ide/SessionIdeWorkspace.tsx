@@ -141,10 +141,55 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
   const revisionRef = useRef<number>(1);
   const tokenRef = useRef<string | null>(null);
   const abortStreamRef = useRef<AbortController | null>(null);
+  const aiScrollRef = useRef<HTMLDivElement | null>(null);
+  const aiLastMsgRef = useRef<HTMLDivElement | null>(null);
+  const aiHydratedRef = useRef(false);
+  const prevAiLastIdRef = useRef<string | null>(null);
 
   dirtyRef.current = dirtyMap;
   revisionRef.current = revision;
   tokenRef.current = accessToken;
+
+  useEffect(() => {
+    const container = aiScrollRef.current;
+    if (!container) return;
+
+    const lastMsg = aiMessages[aiMessages.length - 1];
+    if (!aiHydratedRef.current) {
+      aiHydratedRef.current = true;
+      prevAiLastIdRef.current = lastMsg?.id ?? null;
+      if (aiLastMsgRef.current) {
+        const cRect = container.getBoundingClientRect();
+        const mRect = aiLastMsgRef.current.getBoundingClientRect();
+        container.scrollTop = Math.max(0, container.scrollTop + (mRect.top - cRect.top) - 10);
+      }
+      return;
+    }
+
+    if (lastMsg && lastMsg.id !== prevAiLastIdRef.current) {
+      prevAiLastIdRef.current = lastMsg.id;
+      requestAnimationFrame(() => {
+        const box = aiScrollRef.current;
+        const msgEl = aiLastMsgRef.current;
+        if (!box || !msgEl) return;
+        if (lastMsg.sender === "ASSISTANT") {
+          const cRect = box.getBoundingClientRect();
+          const mRect = msgEl.getBoundingClientRect();
+          const top = Math.max(0, box.scrollTop + (mRect.top - cRect.top) - 10);
+          box.scrollTo({ top, behavior: "smooth" });
+        } else {
+          box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+        }
+      });
+    } else if (aiSending) {
+      requestAnimationFrame(() => {
+        aiScrollRef.current?.scrollTo({
+          top: aiScrollRef.current.scrollHeight,
+          behavior: "smooth",
+        });
+      });
+    }
+  }, [aiMessages, aiSending]);
 
   const applyLatestTestResults = useCallback((items: LiveTestResult[]) => {
     const map: Record<string, LiveTestResult> = {};
@@ -177,10 +222,11 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
           aiMessagesUsed: number;
           messages: AiChatMessage[];
         }>(`/api/sessions/${sessionId}/ai/messages`);
+        aiHydratedRef.current = false;
         setAiUsed(aiHistory.aiMessagesUsed);
         setAiMessages(aiHistory.messages);
       } catch {
-        // Ignore transient AI history fetch failure
+        aiHydratedRef.current = true;
       }
 
       if (payload.assessment.hasPreviewSupport) {
@@ -926,16 +972,17 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
               </span>
             </div>
 
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
+            <div ref={aiScrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
               {aiMessages.length === 0 && (
                 <p className="text-zinc-500">
                   Ask how a function works, where a symbol is called, or what a test expects.
                 </p>
               )}
 
-              {aiMessages.map((msg) => (
+              {aiMessages.map((msg, msgIdx) => (
                 <div
                   key={msg.id}
+                  ref={msgIdx === aiMessages.length - 1 ? aiLastMsgRef : undefined}
                   className={`rounded-md border p-2.5 leading-relaxed ${
                     msg.sender === "USER"
                       ? "border-[#202328] bg-[#16181d] text-zinc-200"
@@ -991,6 +1038,13 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
                   )}
                 </div>
               ))}
+
+              {aiSending && (
+                <div className="flex items-center gap-2 rounded-md border border-[#202328] bg-[#09090b] px-2.5 py-2 text-xs text-zinc-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                  <span>Analyzing repository context...</span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-[#202328] p-2.5">

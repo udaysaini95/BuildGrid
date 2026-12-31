@@ -147,6 +147,30 @@ export function IdeWorkspaceShell() {
       citation: { filePath: "backend/routes/movieRoutes.js", line: 5 },
     },
   ]);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatLastMsgRef = useRef<HTMLDivElement | null>(null);
+  const prevDemoLastIdRef = useRef<string>("m2");
+
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (!last || last.id === prevDemoLastIdRef.current) return;
+    prevDemoLastIdRef.current = last.id;
+    requestAnimationFrame(() => {
+      const box = chatScrollRef.current;
+      const msgEl = chatLastMsgRef.current;
+      if (!box || !msgEl) return;
+      if (last.sender === "ASSISTANT") {
+        const cRect = box.getBoundingClientRect();
+        const mRect = msgEl.getBoundingClientRect();
+        box.scrollTo({
+          top: Math.max(0, box.scrollTop + (mRect.top - cRect.top) - 10),
+          behavior: "smooth",
+        });
+      } else {
+        box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+      }
+    });
+  }, [messages]);
 
   const terminalApiRef = useRef<{ writeLine: (text: string) => void } | null>(null);
 
@@ -434,10 +458,11 @@ export function IdeWorkspaceShell() {
               <span className="font-mono text-[11px] text-zinc-500">20 msgs/attempt</span>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-              {messages.map((m) => (
+            <div ref={chatScrollRef} className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+              {messages.map((m, idx) => (
                 <div
                   key={m.id}
+                  ref={idx === messages.length - 1 ? chatLastMsgRef : undefined}
                   className={`rounded-lg border p-2.5 leading-relaxed ${
                     m.sender === "USER"
                       ? "border-[#18221D] bg-[#12181D] text-zinc-200"
