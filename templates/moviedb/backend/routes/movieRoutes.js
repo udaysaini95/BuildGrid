@@ -6,11 +6,14 @@ import {
   searchMovies,
 } from "../controllers/movieController.js";
 
-const router = Router();
+export function createMovieRouter(rateLimiter) {
+  const router = Router();
+  const limitMiddleware = rateLimiter ?? ((_req, _res, next) => next());
 
-router.get("/movies", listMovies);
-router.get("/movies/search", searchMovies);
-router.post("/movies", createMovie);
-router.post("/movies/:id/reviews", addMovieReview);
+  router.get("/movies", listMovies);
+  router.get("/movies/search", limitMiddleware, searchMovies);
+  router.post("/movies", limitMiddleware, createMovie);
+  router.post("/movies/:id/reviews", limitMiddleware, addMovieReview);
 
-export default router;
+  return router;
+}

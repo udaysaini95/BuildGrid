@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const TEMPLATE_DIR = "/template/moviedb";
+const TEMPLATE_DIR = process.env.BUILDGRID_TEMPLATE_DIR || "/template/moviedb";
 const WORK_DIR = "/work/repo";
 
 function normalizeSafe(rawPath) {
@@ -79,6 +79,20 @@ async function readStdinJson() {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+function copyDirWithoutNodeModules(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirWithoutNodeModules(src, dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
 async function main() {
   const payload = await readStdinJson();
   const {
@@ -90,7 +104,14 @@ async function main() {
   } = payload;
 
   fs.rmSync(WORK_DIR, { recursive: true, force: true });
-  fs.cpSync(TEMPLATE_DIR, WORK_DIR, { recursive: true });
+  fs.mkdirSync("/tmp/.vite-temp", { recursive: true });
+  fs.mkdirSync("/tmp/.vite", { recursive: true });
+  copyDirWithoutNodeModules(TEMPLATE_DIR, WORK_DIR);
+  const templateNodeModules = path.join(TEMPLATE_DIR, "node_modules");
+  const workNodeModules = path.join(WORK_DIR, "node_modules");
+  if (fs.existsSync(templateNodeModules) && !fs.existsSync(workNodeModules)) {
+    fs.symlinkSync(templateNodeModules, workNodeModules, "dir");
+  }
 
   // Apply candidate deletes and edits/creations inside /work/repo
   for (const rawDel of deletedFiles) {
@@ -130,6 +151,7 @@ async function main() {
           HOME: "/tmp",
           NODE_ENV: "test",
           MONGOMS_SYSTEM_BINARY: process.env.MONGOMS_SYSTEM_BINARY || "/opt/mongodb-binaries/mongod",
+          REDIS_SERVER_BIN: process.env.REDIS_SERVER_BIN || "/usr/bin/redis-server",
           NO_COLOR: "1",
         },
         stdio: ["ignore", "pipe", "pipe"],

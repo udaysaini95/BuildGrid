@@ -1,9 +1,22 @@
 import express from "express";
-import movieRoutes from "./routes/movieRoutes.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import { createMovieRateLimiter } from "./middleware/rateLimiter.js";
+import { createMovieRouter } from "./routes/movieRoutes.js";
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
   app.use(express.json());
-  app.use("/api", movieRoutes);
+
+  const rateLimiter =
+    options.rateLimiter ??
+    createMovieRateLimiter({
+      windowMs: options.rateLimitWindowMs ?? 60_000,
+      maxRequests: options.rateLimitMax ?? 20,
+      now: options.now,
+    });
+
+  app.locals.rateLimiter = rateLimiter;
+  app.use("/api", createMovieRouter(rateLimiter));
+  app.use(errorHandler);
   return app;
 }

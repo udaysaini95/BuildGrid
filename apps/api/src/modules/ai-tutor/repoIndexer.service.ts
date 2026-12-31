@@ -79,9 +79,34 @@ export async function indexRepositoryVersion(
     let embedded = false;
     if (provider.isConfigured() && createdChunkIds.length > 0) {
       const BATCH_SIZE = 20;
+      let quotaExhausted = false;
       for (let i = 0; i < createdChunkIds.length; i += BATCH_SIZE) {
         const batch = createdChunkIds.slice(i, i + BATCH_SIZE);
-        const vectors = await provider.embedTexts(batch.map((b) => b.text));
+        let vectors: number[][] | null = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            vectors = await provider.embedTexts(batch.map((b) => b.text));
+            break;
+          } catch (embedErr) {
+            const statusCode =
+              typeof embedErr === "object" && embedErr !== null && "statusCode" in embedErr
+                ? Number((embedErr as { statusCode: unknown }).statusCode)
+                : 0;
+            if (statusCode !== 429) {
+              throw embedErr;
+            }
+            if (attempt === 1) {
+              console.warn(
+                "[repo-indexer] Gemini embedding quota exhausted; continuing with lexical + call-graph retrieval."
+              );
+              quotaExhausted = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+          }
+        }
+        if (quotaExhausted) break;
+        if (!vectors) continue;
         for (let j = 0; j < batch.length; j++) {
           const vec = vectors[j];
           if (!vec || vec.length === 0) continue;
@@ -93,7 +118,7 @@ export async function indexRepositoryVersion(
           `;
         }
       }
-      embedded = true;
+      embedded = !quotaExhausted;
     }
 
     await prisma.repositoryVersion.update({

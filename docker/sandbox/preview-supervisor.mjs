@@ -4,11 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 
-const TEMPLATE_DIR = "/template/moviedb";
+const TEMPLATE_DIR = process.env.BUILDGRID_TEMPLATE_DIR || "/template/moviedb";
 const WORK_DIR = "/work/repo";
 const INTERNAL_PORT = 3500;
 const require = createRequire(path.join(TEMPLATE_DIR, "package.json"));
-const { MongoMemoryServer } = require("mongodb-memory-server");
 
 function normalizeSafe(rawPath) {
   if (!rawPath || rawPath.includes("\0")) return null;
@@ -76,9 +75,28 @@ function walkLockedRestore(base, prefix, lockedPaths) {
   }
 }
 
+function copyDirWithoutNodeModules(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirWithoutNodeModules(src, dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
 function syncWorkspace(modifiedFiles = {}, deletedFiles = [], lockedPaths = []) {
   fs.rmSync(WORK_DIR, { recursive: true, force: true });
-  fs.cpSync(TEMPLATE_DIR, WORK_DIR, { recursive: true });
+  copyDirWithoutNodeModules(TEMPLATE_DIR, WORK_DIR);
+  const templateNodeModules = path.join(TEMPLATE_DIR, "node_modules");
+  const workNodeModules = path.join(WORK_DIR, "node_modules");
+  if (fs.existsSync(templateNodeModules) && !fs.existsSync(workNodeModules)) {
+    fs.symlinkSync(templateNodeModules, workNodeModules, "dir");
+  }
 
   for (const rawDel of deletedFiles) {
     const safe = normalizeSafe(rawDel);
@@ -133,6 +151,7 @@ async function restartAppChild(seedOnBoot) {
       HOME: "/tmp",
       NODE_ENV: "development",
       PREVIEW_PORT: String(INTERNAL_PORT),
+      BUILDGRID_TEMPLATE_DIR: TEMPLATE_DIR,
       MONGOMS_URI: mongoUri,
       SEED_ON_BOOT: seedOnBoot ? "1" : "0",
     },
@@ -155,12 +174,42 @@ async function main() {
   if (first.done) process.exit(1);
 
   const init = JSON.parse(first.value);
-  mongod = await MongoMemoryServer.create({
-    binary: process.env.MONGOMS_SYSTEM_BINARY
+  let hasMongo = false;
+  try {
+    require.resolve("mongodb-memory-server");
+    hasMongo = true;
+  } catch {
+    hasMongo = false;
+  }
+
+  if (hasMongo) {
+    const mmdb = require("mongodb-memory-server");
+    const manifestPath = path.join(TEMPLATE_DIR, "buildgrid.json");
+    let useReplSet = false;
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        useReplSet = Array.isArray(manifest?.stackTags) && manifest.stackTags.includes("Transactions");
+      } catch {
+        useReplSet = false;
+      }
+    }
+    const binaryOpts = process.env.MONGOMS_SYSTEM_BINARY
       ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
-      : undefined,
-  });
-  mongoUri = mongod.getUri();
+      : undefined;
+
+    if (useReplSet && mmdb.MongoMemoryReplSet) {
+      mongod = await mmdb.MongoMemoryReplSet.create({
+        binary: binaryOpts,
+        replSet: { count: 1, storageEngine: "wiredTiger" },
+      });
+    } else {
+      mongod = await mmdb.MongoMemoryServer.create({
+        binary: binaryOpts,
+      });
+    }
+    mongoUri = mongod.getUri();
+  }
 
   syncWorkspace(init.modifiedFiles, init.deletedFiles, init.lockedPaths || []);
   await restartAppChild(true);
@@ -223,6 +272,7 @@ async function main() {
       });
     }
   }
+  await shutdown();
 }
 
 const shutdown = async () => {

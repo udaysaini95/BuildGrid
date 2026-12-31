@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { EVALUATION_QUEUE_NAME, type EvalJobPayload } from "@buildgrid/shared";
 import { Queue } from "bullmq";
 import { createAutoSubmitWorker } from "../src/autoSubmit.worker.js";
@@ -9,7 +12,21 @@ import { prisma, redisConnection, redisPublisher } from "../src/clients.js";
 import { runInSandboxContainer } from "../src/dockerRunner.js";
 import { createEvaluationWorker } from "../src/eval.worker.js";
 
-const WORKING_CONTROLLER = `import { Movie } from "../models/Movie.js";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SOLUTION_DIR = path.resolve(__dirname, "../../../solutions/moviedb-search");
+const WORKING_CONTROLLER = fs.readFileSync(
+  path.join(SOLUTION_DIR, "backend/controllers/movieController.js"),
+  "utf8"
+);
+const WORKING_RATE_LIMITER = fs.readFileSync(
+  path.join(SOLUTION_DIR, "backend/middleware/rateLimiter.js"),
+  "utf8"
+);
+const WORKING_OVERLAY = {
+  "backend/controllers/movieController.js": WORKING_CONTROLLER,
+  "backend/middleware/rateLimiter.js": WORKING_RATE_LIMITER,
+};
+const _UNUSED_LEGACY = `
 
 export async function listMovies(_req, res) {
   try {
@@ -145,7 +162,7 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
     redisPublisher.disconnect();
   });
 
-  // 1. Baseline code (unmodified) + attempted tampered test file must still fail buggy tests (1/5)
+  // 1. Baseline code (unmodified) + attempted tampered test file must still fail buggy tests (0/5)
   const baselineRes = await runInSandboxContainer({
     evaluationRunId: `base-${suffix}`,
     baseImageRef: assessment.repositoryVersion.baseImageRef,
@@ -165,7 +182,7 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
   assert.equal(baselineRes.totalCount, 5, `baseline safeLogs:\n${baselineRes.safeLogs}`);
   assert.equal(
     baselineRes.passedCount,
-    1,
+    0,
     `baseline results: ${JSON.stringify(baselineRes.testResults)}\nsafeLogs:\n${baselineRes.safeLogs}`
   );
 
@@ -181,10 +198,11 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
       submissionReason: "MANUAL",
       workspaceState: {
         create: {
-          modifiedFiles: { "backend/controllers/movieController.js": WORKING_CONTROLLER },
+          modifiedFiles: WORKING_OVERLAY,
           deletedFiles: [],
           revision: 2,
-          totalBytes: Buffer.byteLength(WORKING_CONTROLLER),
+          totalBytes:
+            Buffer.byteLength(WORKING_CONTROLLER) + Buffer.byteLength(WORKING_RATE_LIMITER),
         },
       },
     },
@@ -194,7 +212,7 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
     data: {
       sessionId: session.id,
       digest: crypto.randomBytes(16).toString("hex"),
-      modifiedFiles: { "backend/controllers/movieController.js": WORKING_CONTROLLER },
+      modifiedFiles: WORKING_OVERLAY,
       deletedFiles: [],
     },
   });
@@ -262,10 +280,11 @@ test("Docker + MongoDB sandbox evaluation, anti-tamper lock restore, timeout cle
       expiresAt: new Date(Date.now() + 1000),
       workspaceState: {
         create: {
-          modifiedFiles: { "backend/controllers/movieController.js": WORKING_CONTROLLER },
+          modifiedFiles: WORKING_OVERLAY,
           deletedFiles: [],
           revision: 1,
-          totalBytes: Buffer.byteLength(WORKING_CONTROLLER),
+          totalBytes:
+            Buffer.byteLength(WORKING_CONTROLLER) + Buffer.byteLength(WORKING_RATE_LIMITER),
         },
       },
     },
@@ -327,7 +346,7 @@ export async function addMovieReview(_req, res) { return res.status(404).json({}
   );
   assert.equal(secPsCheck.stdout.trim(), "");
 
-  // 6. ADMIN_VALIDATION baseline run keeps validationStatus VALIDATED and records 1/5
+  // 6. ADMIN_VALIDATION baseline run keeps validationStatus VALIDATED and records 0/5
   const adminValSession = await prisma.assessmentSession.create({
     data: {
       userId: user.id,
@@ -374,7 +393,7 @@ export async function addMovieReview(_req, res) { return res.status(404).json({}
 
   const adminValDone = await waitForRunTerminal(adminValRun.id);
   assert.equal(adminValDone.status, "FAILED_TESTS");
-  assert.equal(adminValDone.passedCount, 1);
+  assert.equal(adminValDone.passedCount, 0);
   assert.equal(adminValDone.totalCount, 5);
 
   const refreshedRepo = await prisma.repositoryVersion.findUnique({

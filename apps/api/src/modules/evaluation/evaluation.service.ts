@@ -122,7 +122,7 @@ export async function enqueueVisibleRun(userId: string, sessionId: string) {
       slug: repo.slug,
       baseImageRef: repo.baseImageRef,
       lockedPaths: repo.lockedPaths,
-      timeoutMs: EVAL_TIMEOUT_SECONDS * 1000,
+      timeoutMs: (repo.evalTimeoutSec || EVAL_TIMEOUT_SECONDS) * 1000,
     },
     {
       jobId: evalRun.id,
@@ -237,7 +237,7 @@ export async function submitSessionFinal(userId: string, sessionId: string) {
       slug: repo.slug,
       baseImageRef: repo.baseImageRef,
       lockedPaths: repo.lockedPaths,
-      timeoutMs: EVAL_TIMEOUT_SECONDS * 1000,
+      timeoutMs: (repo.evalTimeoutSec || EVAL_TIMEOUT_SECONDS) * 1000,
     },
     {
       jobId: evalRun.id,
@@ -304,7 +304,7 @@ export async function retryFailedFinalSubmission(userId: string, sessionId: stri
       slug: repo.slug,
       baseImageRef: repo.baseImageRef,
       lockedPaths: repo.lockedPaths,
-      timeoutMs: EVAL_TIMEOUT_SECONDS * 1000,
+      timeoutMs: (repo.evalTimeoutSec || EVAL_TIMEOUT_SECONDS) * 1000,
     },
     { jobId: evalRun.id, removeOnComplete: 100, removeOnFail: 100 }
   );

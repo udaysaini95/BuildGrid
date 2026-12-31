@@ -1,0 +1,18 @@
+# SeatVault — Reference Solution Guide
+
+## Root Causes & Fixes Overview
+
+| Area | Bug in Template | Reference Fix | Concept Covered |
+| --- | --- | --- | --- |
+| `backend/services/bookingService.js` (`createBooking`) | Non-atomic read-modify-save (`findById` -> `save`) without `{ session }`; omits `await session.abortTransaction()`; masks failures; marks `CONFIRMED` before payment; omits `idempotencyKey` deduplication. | `runInTransaction` helper with `TransientTransactionError` (`112`) retry & awaited abort; conditional `Event.findOneAndUpdate({ _id, status: "ACTIVE", availableSeats: { $gte: qty }, takenSeats: { $nin: seats } })` inside `{ session }`; charge gateway before committing `CONFIRMED`; partial unique `{ userId, idempotencyKey }` handling. | MongoDB ReplicaSet ACID transactions, optimistic/atomic concurrency, idempotency |
+| `backend/services/bookingService.js` (`cancelBooking`) | Missing ownership (`403`) & duplicate cancel (`409`) checks; omits transaction + seat release (`$inc` / `$pullAll`) + refund calculation. | Enforce ownership & non-cancelled status inside `runInTransaction`, restore inventory via `$inc` + `$pullAll` with `{ session }`, refund via `mockPaymentGateway` + persist ledger row atomically. | Transactional rollback, double-spend prevention |
+| `backend/services/refundService.js` | Missing tiered policy calculation (returns `0`). | `>=48h -> 100%`, `24h–48h -> Math.floor(totalCents / 2)`, `<24h -> 0%` with integer-cent math. | Exact financial math |
+| `backend/services/paymentService.js` | No `idempotencyKey` deduplication / leader lock -> concurrent confirmations charge gateway multiple times; ignores `booking.userId` ownership & state transitions; lacks retry loop for `retryable: true`; fails to sync `Booking` & `PaymentTransaction` status on decline/success. | Atomic unique lock insert on `{ userId, idempotencyKey }` + bounded follower polling (`1` gateway call across concurrent callers); retry ONLY when `err.retryable === true`; transactional commit syncing `PaymentTransaction` & `Booking`. | Idempotency keys, distributed locking in DB, transient vs fatal retry semantics |
+| `backend/controllers/eventController.js` | `adjustInventory` uses read-modify-save, dropping concurrent increments/decrements and allowing capacity < sold seats. | Single atomic `Event.findOneAndUpdate` with `availableSeats >= |delta|` & `$expr` ensuring `$totalSeats + delta >= $size($takenSeats)`. | Conditional atomic updates |
+| `backend/controllers/bookingController.js` | `getBookingById` omits ownership check. | Enforce `booking.userId === req.user.id` (`403`) unless `ADMIN`. | IDOR authorization |
+| `backend/middleware/auth.js` | `jwt.verify` uses `{ ignoreExpiration: true }`, accepting expired JWTs. | Enforce `jwt.verify(token, JWT_SECRET)` with standard expiry validation. | Authentication security |
+| `frontend/src/App.jsx` | Switching events preserves stale `selectedSeats`; submit button lacks `submitting` disable guard; failed checkout leaves optimistic seat decrement; cancellation fails to refresh event seats. | Clear `selectedSeats` on event change, lock button while in-flight, refresh events & bookings after cancellation or failed payment. | React UI state integrity |
+
+## Complexity & Consistency Guarantees
+- **Seat Booking:** Single atomic conditional document lock inside WiredTiger ReplicaSet transaction ($O(S)$ seat match per event doc, bounded write-conflict retries), strictly preventing negative `availableSeats` and duplicate seat assignments.
+- **Payment Idempotency:** $O(1)$ compound unique index `{ userId: 1, idempotencyKey: 1 }` prevents duplicate charges even across simultaneous `Promise.all` requests.

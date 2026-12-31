@@ -1,0 +1,40 @@
+{
+  "slug": "api-gateway",
+  "title": "AegisGateway — Express Middleware, Rate Limiting & Resilience",
+  "description": "Pure Node.js & Express API Gateway assessment covering in-memory rate limiters (Fixed Window & Token Bucket), TTL caching, middleware ordering, JWT verification, Circuit Breaker, idempotent retries, AbortController timeouts, and error redaction.",
+  "difficulty": "MEDIUM",
+  "stackTags": ["Node.js", "Express", "Middleware", "Rate Limiting", "Resilience"],
+  "durationSeconds": 3600,
+  "maxAttempts": 3,
+  "runCooldownSeconds": 20,
+  "aiMessageQuota": 25,
+  "timeoutSeconds": 45,
+  "lockedPaths": [
+    "README.md",
+    "test/**",
+    "vitest.config.js",
+    "package.json",
+    "package-lock.json",
+    "buildgrid.json"
+  ],
+  "creatableRoots": ["src/**"],
+  "testCommand": "npm test",
+  "testCases": [
+    { "id": "gw-1", "title": "Fixed window limiter enforces exact limit and resets on window boundary", "briefSummary": "Allows strictly up to limit per window and opens fresh window on exact boundary." },
+    { "id": "gw-2", "title": "Token bucket refills proportionally up to capacity and calculates Retry-After", "briefSummary": "Implements TokenBucket replenishment capped at capacity with accurate wait time." },
+    { "id": "gw-3", "title": "In-memory rate limiters prune expired and idle buckets cleanly", "briefSummary": "Calling .prune() evicts inactive entries to prevent unbounded memory growth." },
+    { "id": "gw-4", "title": "Isolates per-IP traffic and emits standard X-RateLimit and Retry-After headers", "briefSummary": "Sets X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, and Retry-After." },
+    { "id": "gw-5", "title": "Executes authentication before per-user rate limit so invalid tokens return 401", "briefSummary": "Rejected tokens fail with 401 before touching user quota buckets." },
+    { "id": "gw-6", "title": "Isolates per-user and per-route limits without cross-route starvation", "briefSummary": "Exhausting one route or user quota leaves other routes and users unaffected." },
+    { "id": "gw-7", "title": "Enforces strict brute-force rate limit on login endpoint", "briefSummary": "Rapid POST /api/auth/login attempts trip HTTP 429 with Retry-After." },
+    { "id": "gw-8", "title": "Rejects unsigned JWT alg:none tokens with 401 and low-privilege roles with 403", "briefSummary": "Enforces HS256 algorithm allow-list and role-based access control." },
+    { "id": "gw-9", "title": "In-memory TTL cache expires stale entries and invalidates prefixes on mutation", "briefSummary": "Respects TTL expiration cleanly and purges matching keys on POST mutations." },
+    { "id": "gw-10", "title": "Deep clone isolates cached nested objects from caller mutations and cycles", "briefSummary": "Handles nested objects, arrays, Maps, Sets, and WeakMap cycle tracking." },
+    { "id": "gw-11", "title": "Validation middleware returns 400 cleanly without invoking next() twice", "briefSummary": "Invalid order payloads forward single validation error cleanly." },
+    { "id": "gw-12", "title": "Circuit breaker transitions OPEN -> HALF_OPEN -> CLOSED and preserves this binding", "briefSummary": "Recovers after cooldown and works safely when execute is detached." },
+    { "id": "gw-13", "title": "Retry client retries GET and Idempotency-Key POST without duplicating unsafe POST", "briefSummary": "Prevents duplicate writes when POST omits an Idempotency-Key." },
+    { "id": "gw-14", "title": "Timeout middleware triggers AbortSignal and avoids double response headers", "briefSummary": "Aborts downstream work on deadline without throwing ERR_HTTP_HEADERS_SENT." },
+    { "id": "gw-15", "title": "Health endpoint reports 503 degraded when dependency probe fails", "briefSummary": "Checks upstream health probe via async check and returns 503 when unhealthy." },
+    { "id": "gw-16", "title": "Global error handler redacts stack traces and secrets in production mode", "briefSummary": "Hides internal messages and stack traces when NODE_ENV=production." }
+  ]
+}

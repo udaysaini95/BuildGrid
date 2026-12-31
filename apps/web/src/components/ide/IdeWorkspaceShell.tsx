@@ -6,10 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Code2,
-  FileCode2,
   FilePlus2,
-  Folder,
-  Lock,
   Paperclip,
   Play,
   Send,
@@ -20,6 +17,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
 
 const CodeEditor = dynamic(
   () => import("@/components/ide/CodeEditor").then((m) => m.CodeEditor),
@@ -41,7 +39,7 @@ interface DemoTestCase {
   passed: boolean | null;
 }
 
-const LOCKED_PATTERNS = ["test/**", "package.json", "buildgrid.json"];
+const LOCKED_PATTERNS = ["README.md", "test/**", "package.json", "buildgrid.json"];
 
 const INITIAL_FILES: IdeFile[] = [
   {
@@ -343,34 +341,15 @@ export function IdeWorkspaceShell() {
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto p-2 font-mono text-xs">
-            <div className="mb-1 flex items-center gap-1.5 px-1.5 py-1 text-zinc-400">
-              <Folder className="h-3.5 w-3.5 text-emerald-500/70" />
-              <span>repository</span>
-            </div>
-            {files.map((f) => {
-              const locked = isPathLocked(f.path, LOCKED_PATTERNS);
-              const selected = f.path === activeFile.path;
-              return (
-                <button
-                  key={f.path}
-                  type="button"
-                  onClick={() => openFile(f.path)}
-                  className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition ${
-                    selected
-                      ? "bg-emerald-500/12 text-emerald-300"
-                      : "text-zinc-400 hover:bg-[#12181D] hover:text-zinc-200"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5 truncate">
-                    <FileCode2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{f.path}</span>
-                  </span>
-                  {locked && <Lock className="h-3 w-3 shrink-0 text-amber-400/70" />}
-                </button>
-              );
-            })}
-          </div>
+          <FileTreeExplorer
+            rootLabel="repository"
+            files={files.map((f) => ({
+              path: f.path,
+              locked: isPathLocked(f.path, LOCKED_PATTERNS),
+            }))}
+            activePath={activeFile.path}
+            onSelectFile={openFile}
+          />
         </aside>
 
         {/* Center Editor + Terminal */}

@@ -264,7 +264,7 @@ export async function triggerAssessmentValidation(
       slug: repo.slug,
       baseImageRef: repo.baseImageRef,
       lockedPaths: repo.lockedPaths,
-      timeoutMs: EVAL_TIMEOUT_SECONDS * 1000,
+      timeoutMs: (repo.evalTimeoutSec || EVAL_TIMEOUT_SECONDS) * 1000,
     },
     {
       jobId: evalRun.id,

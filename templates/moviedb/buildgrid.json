@@ -1,14 +1,16 @@
 {
   "slug": "moviedb-search",
   "title": "MovieDB — Express & MongoDB Search API",
-  "description": "Diagnose and fix broken search filters, cast lookups, movie creation validation, and duplicate review protection inside a real Express + Mongoose backend.",
+  "description": "Diagnose and fix broken search filters, regex safety, cast lookups, review deduplication, input validation, and per-IP fixed-window rate limiting inside a real Express + Mongoose backend.",
   "difficulty": "EASY",
-  "stackTags": ["Node.js", "Express", "MongoDB", "Mongoose"],
+  "stackTags": ["Node.js", "Express", "MongoDB", "Mongoose", "Rate Limiting"],
   "durationSeconds": 2400,
   "maxAttempts": 3,
   "runCooldownSeconds": 20,
   "aiMessageQuota": 20,
+  "timeoutSeconds": 45,
   "lockedPaths": [
+    "README.md",
     "test/**",
     "frontend/**",
     "package.json",
@@ -24,29 +26,29 @@
   },
   "testCases": [
     {
-      "id": "list-movies",
-      "title": "List all movies with default sorting",
-      "briefSummary": "Verifies GET /api/movies returns all seeded movies sorted cleanly by rating descending."
-    },
-    {
       "id": "search-by-title",
-      "title": "Search by title (case-insensitive)",
-      "briefSummary": "Verifies GET /api/movies/search?q=lantern matches partial titles regardless of letter casing."
+      "title": "Search by title (case-insensitive & regex-safe)",
+      "briefSummary": "Verifies GET /api/movies/search?q= matches partial titles case-insensitively and safely escapes special regex characters."
     },
     {
       "id": "search-by-celebrity",
       "title": "Search by celebrity in cast array",
-      "briefSummary": "Verifies GET /api/movies/search?q=Nolan or actor name matches entries inside the cast array."
+      "briefSummary": "Verifies GET /api/movies/search?q= matches trimmed actor names inside the cast array."
     },
     {
       "id": "filter-genre-year",
       "title": "Filter by genre and releaseYear range",
-      "briefSummary": "Verifies GET /api/movies/search?genre=Sci-Fi&minYear=2015&maxYear=2024 filters correctly."
+      "briefSummary": "Verifies GET /api/movies/search filters by genre and minYear/maxYear and rejects invalid year ranges with 400."
     },
     {
       "id": "create-movie-and-review",
       "title": "Create movie and prevent duplicate review",
-      "briefSummary": "Verifies POST /api/movies validates required fields (400/201) and POST /api/movies/:id/reviews blocks duplicate reviewerNames (409)."
+      "briefSummary": "Verifies POST /api/movies validates title/year/rating (400/201) and POST /api/movies/:id/reviews validates ObjectId, prevents duplicate reviewerNames (409), and recalculates rating."
+    },
+    {
+      "id": "rate-limit-endpoints",
+      "title": "Rate limit search and write endpoints with Retry-After headers",
+      "briefSummary": "Verifies fixed-window per-IP rate limiting returns X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, HTTP 429 on excess, isolates distinct IPs, and resets after window expiration."
     }
   ]
 }

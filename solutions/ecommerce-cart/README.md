@@ -1,0 +1,9 @@
+# Reference Solution: ShopGrid (`ecommerce-cart`)
+
+## Summary of Fixes
+1. **`backend/controllers/authController.js`:** Added missing `await` before `bcrypt.compare(password, user.passwordHash)`. Without `await`, a pending `Promise` object is truthy, letting any password log in.
+2. **`backend/middleware/auth.js`:** Switched `jwt.decode` to `jwt.verify(token, JWT_SECRET)` with strict `Bearer ` prefix parsing.
+3. **`backend/controllers/productController.js`:** Combined `$or` regex search (`escapeRegex`) with `category` and `$gte/$lte` price filters using `$and`, added `_id: 1` tie-breaker on sorting to stop cross-page duplicates, and implemented `getCategoryStats` using MongoDB `$match` + `$group` + `$project`.
+4. **`backend/controllers/cartController.js`:** Removed client `userId` IDOR override (strict `req.user.id`), validated `ObjectId` and integer quantities, replaced blind `$push` with concurrent-safe `$inc`/`$ne` `$push` + stock cap enforcement, changed PATCH to `$set` (`0` removes line), and returned populated recalculated totals on DELETE.
+5. **`backend/services/pricingService.js` & `backend/controllers/checkoutController.js`:** Removed client-trusted `clientTotalCents`, fixed integer-cent coupon rounding & capping, added active/expiry/min-subtotal validation + atomic `$addToSet` single-use lock on `Coupon.usedBy`, and replaced non-atomic stock updates with conditional `findOneAndUpdate({ stock: { $gte: qty } })` + compensating rollback on failure.
+6. **`frontend/src/hooks/useProductSearch.js` & `frontend/src/App.jsx`:** Replaced unstable object dependency `{ query, category }` with primitive `[query, category]`, added `AbortController` to ignore stale out-of-order responses, synced React cart state directly from server responses, and rolled back + displayed errors on `400`/`409` failures.

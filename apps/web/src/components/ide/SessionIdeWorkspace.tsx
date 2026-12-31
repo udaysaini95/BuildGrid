@@ -9,9 +9,7 @@ import {
   ChevronRight,
   Clock,
   Code2,
-  FileCode2,
   FilePlus2,
-  Folder,
   Globe,
   Loader2,
   Lock,
@@ -22,7 +20,6 @@ import {
   RotateCcw,
   Send,
   Terminal,
-  Trash2,
   X,
   XCircle,
 } from "lucide-react";
@@ -30,6 +27,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
 import { useAuth } from "@/context/AuthContext";
 import { streamEvaluationRun } from "@/lib/sseClient";
 
@@ -200,11 +198,17 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
         applyLatestTestResults(payload.latestRun.testResults);
       }
 
+      const readmeFile = payload.files.find((f) => f.path.toLowerCase() === "readme.md");
       const firstUnlocked =
         payload.files.find((f) => !f.locked && f.path.endsWith(".js")) ?? payload.files[0];
-      if (firstUnlocked) {
-        setOpenTabs((prev) => (prev.length > 0 ? prev : [firstUnlocked.path]));
-        setActivePath((prev) => prev || firstUnlocked.path);
+      const initialTabs = Array.from(
+        new Set(
+          [readmeFile?.path, firstUnlocked?.path].filter((p): p is string => Boolean(p))
+        )
+      );
+      if (initialTabs.length > 0) {
+        setOpenTabs((prev) => (prev.length > 0 ? prev : initialTabs));
+        setActivePath((prev) => prev || initialTabs[0]!);
       }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load session workspace");
@@ -693,51 +697,16 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto p-1.5 font-mono text-xs">
-            <div className="mb-1 flex items-center gap-1.5 px-2 py-1 text-[11px] text-zinc-500">
-              <Folder className="h-3.5 w-3.5" />
-              <span>{data.assessment.slug}</span>
-            </div>
-            {files.map((f) => {
-              const selected = f.path === activeFile.path;
-              return (
-                <div
-                  key={f.path}
-                  className={`group flex items-center justify-between rounded px-2 py-1 transition ${
-                    selected
-                      ? "bg-[#16181d] text-emerald-300"
-                      : "text-zinc-400 hover:bg-[#16181d]/60 hover:text-zinc-200"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!openTabs.includes(f.path)) setOpenTabs((t) => [...t, f.path]);
-                      setActivePath(f.path);
-                    }}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
-                  >
-                    <FileCode2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{f.path}</span>
-                  </button>
-                  {f.locked ? (
-                    <Lock className="h-3 w-3 shrink-0 text-zinc-600" />
-                  ) : f.isCustom ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteCustomFile(f.path)}
-                      title="Delete custom file"
-                      className="hidden rounded p-0.5 text-zinc-500 hover:text-rose-400 group-hover:inline-flex"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  ) : f.isModified ? (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
+          <FileTreeExplorer
+            rootLabel={data.assessment.slug}
+            files={files}
+            activePath={activeFile.path}
+            onSelectFile={(filePath) => {
+              if (!openTabs.includes(filePath)) setOpenTabs((t) => [...t, filePath]);
+              setActivePath(filePath);
+            }}
+            onDeleteCustomFile={(filePath) => void handleDeleteCustomFile(filePath)}
+          />
         </aside>
 
         {/* Center Editor + Terminal / Virtual Browser */}

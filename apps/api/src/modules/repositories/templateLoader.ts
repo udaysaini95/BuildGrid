@@ -65,7 +65,7 @@ function extractTestTitles(files: Record<string, string>) {
           briefSummary: `Public test check from ${filePath}: ${title}`,
         });
       }
-      if (found.length >= 20) return found;
+      if (found.length >= 100) return found;
     }
   }
 
@@ -124,12 +124,20 @@ export async function loadOrSynthesizeManifest(
   if (deps.react || deps.next) tags.push("React");
   if (deps.typescript) tags.push("TypeScript");
   if (deps.vitest || deps.jest) tags.push(deps.vitest ? "Vitest" : "Jest");
+  if (deps.ioredis || deps.redis) tags.push("Redis");
 
   const hasBackend = Object.keys(allFiles).some((p) => p.startsWith("backend/"));
   const hasSrc = Object.keys(allFiles).some((p) => p.startsWith("src/"));
   const hasFrontend = Object.keys(allFiles).some((p) => p.startsWith("frontend/"));
 
-  const lockedPaths = ["test/**", "tests/**", "package.json", "package-lock.json", "buildgrid.json"];
+  const lockedPaths = [
+    "README.md",
+    "test/**",
+    "tests/**",
+    "package.json",
+    "package-lock.json",
+    "buildgrid.json",
+  ];
   if (hasFrontend) lockedPaths.push("frontend/**");
 
   const creatableRoots = hasBackend ? ["backend/**"] : hasSrc ? ["src/**"] : ["src/**", "backend/**"];

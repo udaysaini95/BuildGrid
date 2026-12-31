@@ -39,8 +39,9 @@ export const BuildGridManifestSchema = z.object({
     "buildgrid.json",
   ]),
   creatableRoots: z.array(z.string().min(1)).default(["backend/**"]),
+  timeoutSeconds: z.number().int().min(10).max(180).default(45),
   testCommand: z.string().min(1).default("npm test"),
-  testCases: z.array(TestCaseManifestSchema).min(1).max(20),
+  testCases: z.array(TestCaseManifestSchema).min(1).max(100),
   previewConfig: PreviewConfigSchema.optional(),
 });
 export type BuildGridManifest = z.infer<typeof BuildGridManifestSchema>;

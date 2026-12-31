@@ -180,6 +180,7 @@ model RepositoryVersion {
   aiQuota            Int              @default(20)
   lockedPaths        String[]
   creatableRoots     String[]
+  evalTimeoutSec     Int              @default(45)
   testCommand        String
   previewConfig      Json?
   validationStatus   ValidationStatus @default(PENDING)
