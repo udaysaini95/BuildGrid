@@ -237,9 +237,16 @@ test("Sessions, JSONB workspace diff, file locks, IDOR isolation, and 3-attempt 
   assert.equal(listRes.statusCode, 200);
   const catalog = (
     listRes.json() as {
-      assessments: Array<{ slug: string; previewImageUrl: string }>;
+      assessments: Array<{ slug: string; difficulty: "EASY" | "MEDIUM" | "HARD"; previewImageUrl: string }>;
     }
   ).assessments;
+  const rank: Record<string, number> = { EASY: 0, MEDIUM: 1, HARD: 2 };
+  for (let i = 1; i < catalog.length; i += 1) {
+    assert.ok(
+      (rank[catalog[i - 1]!.difficulty] ?? 99) <= (rank[catalog[i]!.difficulty] ?? 99),
+      `Expected Easy->Hard ordering, got ${catalog[i - 1]!.difficulty} before ${catalog[i]!.difficulty}`
+    );
+  }
   const movieDb = catalog.find((item) => item.slug === "moviedb-search");
   assert.ok(movieDb?.previewImageUrl.startsWith("/previews/moviedb-search.png"));
 

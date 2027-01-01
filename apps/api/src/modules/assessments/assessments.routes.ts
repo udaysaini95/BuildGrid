@@ -18,6 +18,12 @@ async function extractOptionalUserId(authHeader?: string): Promise<string | null
   }
 }
 
+const DIFFICULTY_RANK: Record<string, number> = {
+  EASY: 0,
+  MEDIUM: 1,
+  HARD: 2,
+};
+
 async function resolvePreviewPath(slug: string): Promise<string> {
   const hasPublicPng = await hasStaticPublicPreview(slug);
   return hasPublicPng
@@ -85,6 +91,14 @@ export async function assessmentsRoutes(app: FastifyInstance): Promise<void> {
         testCases: a.testCases,
         userAttempts: Array.isArray(a.sessions) ? a.sessions : [],
       }))
+    );
+
+    mapped.sort(
+      (a, b) =>
+        (DIFFICULTY_RANK[a.difficulty] ?? 99) - (DIFFICULTY_RANK[b.difficulty] ?? 99) ||
+        a.durationSec - b.durationSec ||
+        a.testCount - b.testCount ||
+        a.title.localeCompare(b.title)
     );
 
     return { assessments: mapped };

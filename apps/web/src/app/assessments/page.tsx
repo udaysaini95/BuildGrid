@@ -44,6 +44,12 @@ const DIFFICULTY_STYLES: Record<CatalogAssessment["difficulty"], string> = {
   HARD: "border-rose-500/30 bg-rose-500/10 text-rose-300",
 };
 
+const DIFFICULTY_RANK: Record<CatalogAssessment["difficulty"], number> = {
+  EASY: 0,
+  MEDIUM: 1,
+  HARD: 2,
+};
+
 export default function AssessmentsPage() {
   const { apiFetch, isLoading: authLoading } = useAuth();
   const [items, setItems] = useState<CatalogAssessment[]>([]);
@@ -71,10 +77,19 @@ export default function AssessmentsPage() {
     };
   }, [apiFetch, authLoading]);
 
-  const filteredItems =
+  const filteredItems = (
     difficultyFilter === "ALL"
       ? items
-      : items.filter((item) => item.difficulty === difficultyFilter);
+      : items.filter((item) => item.difficulty === difficultyFilter)
+  )
+    .slice()
+    .sort(
+      (a, b) =>
+        DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty] ||
+        a.durationSec - b.durationSec ||
+        a.testCount - b.testCount ||
+        a.title.localeCompare(b.title)
+    );
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
