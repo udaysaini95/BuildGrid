@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { BuildGridLogo } from "@/components/BuildGridLogo";
+import { GoogleContinueButton } from "@/components/GoogleContinueButton";
 import { useAuth } from "@/context/AuthContext";
 import { API_URL, ApiClientError } from "@/lib/api";
 
@@ -198,12 +199,7 @@ export default function RegisterPage() {
 
         {step === "form" ? (
           <>
-            <a
-              href={`${API_URL}/api/auth/google`}
-              className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#18221D] bg-[#12181D] px-4 py-2.5 text-sm font-medium text-zinc-100 transition hover:border-emerald-500/50 hover:bg-[#16201B]"
-            >
-              Continue with Google
-            </a>
+            <GoogleContinueButton href={`${API_URL}/api/auth/google`} />
 
             <div className="my-5 flex items-center gap-3 text-xs text-zinc-500">
               <div className="h-px flex-1 bg-[#18221D]" />

@@ -86,7 +86,7 @@ export default function HomePage() {
             <h1 className="text-3xl font-semibold tracking-[-0.03em] text-zinc-100 sm:text-[42px] sm:leading-[1.1]">
               Inspect unfamiliar code.
               <br />
-              <span className="text-zinc-500">Fix bugs in real containers.</span>
+              <span className="text-zinc-500">Build real debugging speed.</span>
             </h1>
           </div>
 

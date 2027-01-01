@@ -10,7 +10,6 @@ import {
   Loader2,
   Lock,
   RotateCw,
-  Sparkles,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -728,8 +727,8 @@ export function HeroMacShowcase() {
                 <span className="truncate pr-2">{selectedFile}</span>
                 <span className="shrink-0 text-emerald-400/80">
                   {selectedFile === "movie.test.js" ||
-                  selectedFile === "package.json" ||
-                  selectedFile.startsWith("frontend/")
+                    selectedFile === "package.json" ||
+                    selectedFile.startsWith("frontend/")
                     ? "locked"
                     : "auto-saved · 1.2s"}
                 </span>
@@ -852,13 +851,10 @@ export function HeroMacShowcase() {
                 }`}
             >
               {allPassed ? (
-                <>
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>All 5 Tests Passed! · Sandbox Verified</span>
-                </>
+                <span>All 5 Tests Passed</span>
               ) : (
                 <span className="font-mono text-[11px]">
-                  Executing inside seeded Docker container...
+                  Executing...
                 </span>
               )}
             </div>
