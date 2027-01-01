@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, LogOut } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BuildGridLogo } from "@/components/BuildGridLogo";
@@ -86,34 +86,29 @@ export function Navbar() {
         </div>
 
         {/* Right: Auth / Profile Controls */}
-        <div className="flex items-center gap-2.5 text-xs">
+        <div className="flex items-center gap-4 text-[13px]">
           {isLoading ? (
-            <div className="h-7 w-24 animate-pulse rounded-md bg-[#16181d]" />
+            <div className="h-5 w-24 animate-pulse rounded bg-zinc-800/70" />
           ) : user ? (
             <>
               <Link
                 href="/profile"
-                className="flex items-center gap-2 rounded-md border border-[#232730] bg-[#101216] py-1 pl-1.5 pr-2.5 transition hover:border-zinc-700"
+                className="flex items-center gap-2 font-medium text-zinc-300 transition-colors hover:text-zinc-50"
               >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-emerald-500/15 font-mono text-[10px] font-semibold text-emerald-300">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[11px] font-medium text-zinc-200">
                   {getInitials(user.profile.displayName)}
                 </span>
-                <span className="max-w-[120px] truncate font-medium text-zinc-100">
-                  {user.profile.displayName}
-                </span>
-                <span className="hidden font-mono text-[11px] text-zinc-500 md:inline">
-                  @{user.profile.handle}
-                </span>
+                <span className="max-w-[140px] truncate">{user.profile.displayName}</span>
               </Link>
+
+              <span className="h-3.5 w-px bg-zinc-800" aria-hidden="true" />
 
               <button
                 type="button"
                 onClick={() => void logout()}
-                title="Sign out"
-                aria-label="Sign out"
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#232730] bg-[#101216] text-zinc-400 transition hover:border-rose-500/40 hover:text-rose-300"
+                className="font-medium text-zinc-400 transition-colors hover:text-zinc-100"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                Sign out
               </button>
             </>
           ) : (

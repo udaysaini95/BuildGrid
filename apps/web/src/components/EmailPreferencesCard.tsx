@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { AlertTriangle, Loader2, Mail } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ApiClientError } from "@/lib/api";
 
@@ -21,7 +21,6 @@ export function EmailPreferencesCard() {
   const [newAssessmentEmails, setNewAssessmentEmails] = useState(true);
   const [emailSuppressed, setEmailSuppressed] = useState(false);
   const [suppressionReason, setSuppressionReason] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,7 +55,6 @@ export function EmailPreferencesCard() {
     if (loading || saving) return;
     const nextValue = !newAssessmentEmails;
     setSaving(true);
-    setStatusMsg(null);
     setErrorMsg(null);
     setNewAssessmentEmails(nextValue);
 
@@ -71,11 +69,6 @@ export function EmailPreferencesCard() {
       setNewAssessmentEmails(res.preferences.newAssessmentEmails);
       setEmailSuppressed(res.preferences.emailSuppressed);
       setSuppressionReason(res.preferences.suppressionReason);
-      setStatusMsg(
-        res.preferences.newAssessmentEmails
-          ? "Subscribed to new assessment alerts"
-          : "Unsubscribed from new assessment alerts"
-      );
     } catch (err) {
       setNewAssessmentEmails(!nextValue);
       setErrorMsg(
@@ -98,7 +91,18 @@ export function EmailPreferencesCard() {
 
       <div className="mt-3 flex items-start justify-between gap-4 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5">
         <div>
-          <p className="text-xs font-medium text-zinc-200">New Assessment Alerts</p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-medium text-zinc-200">New Assessment Alerts</p>
+            {!loading && (
+              <span
+                className={`text-[11px] font-medium ${
+                  newAssessmentEmails ? "text-emerald-400" : "text-zinc-500"
+                }`}
+              >
+                {newAssessmentEmails ? "On" : "Off"}
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-xs leading-relaxed text-zinc-400">
             Receive an email whenever an admin publishes a new repository challenge.
           </p>
@@ -109,17 +113,19 @@ export function EmailPreferencesCard() {
           role="switch"
           aria-checked={newAssessmentEmails}
           aria-label="Toggle new assessment email alerts"
-          disabled={loading || saving}
+          disabled={loading}
           onClick={() => void handleToggle()}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-50 ${
             newAssessmentEmails
               ? "border-emerald-500/40 bg-emerald-500"
               : "border-zinc-700 bg-zinc-800"
           }`}
         >
           <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-zinc-950 transition-transform ${
-              newAssessmentEmails ? "translate-x-6" : "translate-x-1"
+            className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+              newAssessmentEmails
+                ? "translate-x-5 bg-zinc-950"
+                : "translate-x-0.5 bg-zinc-300"
             }`}
           />
         </button>
@@ -133,13 +139,6 @@ export function EmailPreferencesCard() {
             <code className="font-mono">{suppressionReason ?? "BOUNCE"}</code>.
           </span>
         </div>
-      )}
-
-      {statusMsg && (
-        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>{statusMsg}</span>
-        </p>
       )}
 
       {errorMsg && <p className="mt-2.5 text-xs text-rose-400">{errorMsg}</p>}
