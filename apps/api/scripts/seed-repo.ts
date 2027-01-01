@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import "../src/config/env.js";
 import { prisma } from "../src/lib/prisma.js";
+import { redis } from "../src/lib/redis.js";
 import { indexRepositoryVersion } from "../src/modules/ai-tutor/repoIndexer.service.js";
 import { captureFrontendPreviewSnapshot } from "../src/modules/repositories/previewSnapshot.js";
 import { seedLocalTemplate } from "../src/modules/repositories/repoImporter.service.js";
@@ -54,4 +55,7 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    await redis.quit().catch(() => {
+      redis.disconnect();
+    });
   });

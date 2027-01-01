@@ -7,6 +7,7 @@ import type { AdminImportRepositoryInput, BuildGridManifest } from "@buildgrid/s
 import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { indexRepositoryVersion } from "../ai-tutor/repoIndexer.service.js";
+import { invalidateAssessmentCatalogCache } from "../assessments/assessmentCache.js";
 import { captureFrontendPreviewSnapshot } from "./previewSnapshot.js";
 import {
   loadOrSynthesizeManifest,
@@ -173,6 +174,9 @@ async function upsertRepositoryFromManifest(params: {
       slug: manifest.slug,
       testCount: manifest.testCases.length,
     };
+  }).then(async (res) => {
+    await invalidateAssessmentCatalogCache(manifest.slug);
+    return res;
   });
 }
 

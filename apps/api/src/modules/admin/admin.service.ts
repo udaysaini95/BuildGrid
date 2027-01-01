@@ -4,6 +4,7 @@ import { AppError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { evaluationQueue } from "../../lib/queues.js";
 import { indexRepositoryVersion } from "../ai-tutor/repoIndexer.service.js";
+import { invalidateAssessmentCatalogCache } from "../assessments/assessmentCache.js";
 import { enqueueNewAssessmentBroadcast } from "../notifications/emailOutbox.js";
 import { seedLocalTemplate } from "../repositories/repoImporter.service.js";
 
@@ -353,6 +354,8 @@ export async function updateAssessmentStatus(
     });
   }
 
+  await invalidateAssessmentCatalogCache(assessment.repositoryVersion.slug);
+
   if (shouldBroadcast) {
     await enqueueNewAssessmentBroadcast(updated.id);
   }
@@ -392,6 +395,7 @@ export async function resetDemoEnvironment() {
 
   const seeded = await seedLocalTemplate("moviedb", { publish: true });
   await indexRepositoryVersion(seeded.repositoryVersionId);
+  await invalidateAssessmentCatalogCache();
 
   return {
     clearedSessions: sessionIds.length,

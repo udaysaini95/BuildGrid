@@ -21,6 +21,13 @@ import {
   queueWelcomeEmailTx,
 } from "../notifications/emailOutbox.js";
 import {
+  claimOtpAttempt,
+  consumeOtpChallenge,
+  deleteOtpChallenge,
+  getOtpChallenge,
+  saveOtpChallenge,
+} from "./otpStore.js";
+import {
   type UserRole,
   generateOpaqueRefreshToken,
   hashRefreshToken,
@@ -168,14 +175,14 @@ export async function requestRegisterOtp(
     throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists");
   }
 
-  const now = new Date();
-  const existingChallenge = await prisma.emailOtpChallenge.findUnique({
-    where: { email: normalizedEmail },
-  });
+  const nowMs = Date.now();
+  const existingChallenge = await getOtpChallenge(normalizedEmail);
 
-  const hasActiveChallenge = Boolean(existingChallenge && existingChallenge.expiresAt > now);
+  const hasActiveChallenge = Boolean(
+    existingChallenge && existingChallenge.expiresAtMs > nowMs
+  );
   if (hasActiveChallenge && existingChallenge) {
-    const elapsedMs = now.getTime() - existingChallenge.lastSentAt.getTime();
+    const elapsedMs = nowMs - existingChallenge.lastSentAtMs;
     const cooldownMs = OTP_RESEND_COOLDOWN_SECONDS * 1000;
     if (elapsedMs < cooldownMs) {
       const retryAfterSec = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
@@ -198,56 +205,44 @@ export async function requestRegisterOtp(
   const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
   const code = generateSixDigitOtp();
   const otpHash = hmacOtpCode(normalizedEmail, code);
-  const expiresAt = new Date(now.getTime() + OTP_EXPIRY_SECONDS * 1000);
+  const expiresAtMs = nowMs + OTP_EXPIRY_SECONDS * 1000;
   const expiresMinutes = Math.max(1, Math.round(OTP_EXPIRY_SECONDS / 60));
+  const challengeId = hasActiveChallenge && existingChallenge
+    ? existingChallenge.challengeId
+    : crypto.randomUUID();
+  const nextResendCount =
+    hasActiveChallenge && existingChallenge ? existingChallenge.resendCount + 1 : 0;
 
-  const deliveryRef = await prisma.$transaction(async (tx) => {
-    const challenge = hasActiveChallenge
-      ? await tx.emailOtpChallenge.update({
-          where: { email: normalizedEmail },
-          data: {
-            displayName: input.displayName,
-            passwordHash,
-            otpHash,
-            attemptCount: 0,
-            resendCount: { increment: 1 },
-            expiresAt,
-            lastSentAt: now,
-          },
-        })
-      : await tx.emailOtpChallenge.upsert({
-          where: { email: normalizedEmail },
-          update: {
-            displayName: input.displayName,
-            passwordHash,
-            otpHash,
-            attemptCount: 0,
-            resendCount: 0,
-            expiresAt,
-            lastSentAt: now,
-          },
-          create: {
-            email: normalizedEmail,
-            displayName: input.displayName,
-            passwordHash,
-            otpHash,
-            attemptCount: 0,
-            resendCount: 0,
-            expiresAt,
-            lastSentAt: now,
-          },
-        });
+  await saveOtpChallenge(
+    normalizedEmail,
+    {
+      challengeId,
+      displayName: input.displayName,
+      passwordHash,
+      otpHash,
+      attemptCount: 0,
+      resendCount: nextResendCount,
+      expiresAtMs,
+      lastSentAtMs: nowMs,
+    },
+    OTP_EXPIRY_SECONDS
+  );
 
-    return queueOtpEmailTx(tx, {
-      challengeId: challenge.id,
-      version: challenge.resendCount,
-      sentAtMs: challenge.lastSentAt.getTime(),
+  let deliveryRef;
+  try {
+    deliveryRef = await queueOtpEmailTx(prisma, {
+      challengeId,
+      version: nextResendCount,
+      sentAtMs: nowMs,
       email: normalizedEmail,
       displayName: input.displayName,
       code,
       expiresMinutes,
     });
-  });
+  } catch (err) {
+    await deleteOtpChallenge(normalizedEmail).catch(() => {});
+    throw err;
+  }
 
   await enqueueEmailDeliveryJob(deliveryRef, 1);
   options.onOtpIssued?.({ email: normalizedEmail, code });
@@ -278,14 +273,12 @@ export async function resendRegisterOtp(
     throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists");
   }
 
-  const now = new Date();
-  const challenge = await prisma.emailOtpChallenge.findUnique({
-    where: { email: normalizedEmail },
-  });
+  const nowMs = Date.now();
+  const challenge = await getOtpChallenge(normalizedEmail);
 
-  if (!challenge || challenge.expiresAt <= now) {
+  if (!challenge || challenge.expiresAtMs <= nowMs) {
     if (challenge) {
-      await prisma.emailOtpChallenge.deleteMany({ where: { id: challenge.id } });
+      await deleteOtpChallenge(normalizedEmail);
     }
     throw new AppError(
       404,
@@ -294,7 +287,7 @@ export async function resendRegisterOtp(
     );
   }
 
-  const elapsedMs = now.getTime() - challenge.lastSentAt.getTime();
+  const elapsedMs = nowMs - challenge.lastSentAtMs;
   const cooldownMs = OTP_RESEND_COOLDOWN_SECONDS * 1000;
   if (elapsedMs < cooldownMs) {
     const retryAfterSec = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
@@ -316,30 +309,31 @@ export async function resendRegisterOtp(
 
   const code = generateSixDigitOtp();
   const otpHash = hmacOtpCode(normalizedEmail, code);
-  const expiresAt = new Date(now.getTime() + OTP_EXPIRY_SECONDS * 1000);
+  const expiresAtMs = nowMs + OTP_EXPIRY_SECONDS * 1000;
   const expiresMinutes = Math.max(1, Math.round(OTP_EXPIRY_SECONDS / 60));
+  const nextResendCount = challenge.resendCount + 1;
 
-  const deliveryRef = await prisma.$transaction(async (tx) => {
-    const updated = await tx.emailOtpChallenge.update({
-      where: { id: challenge.id },
-      data: {
-        otpHash,
-        attemptCount: 0,
-        resendCount: { increment: 1 },
-        expiresAt,
-        lastSentAt: now,
-      },
-    });
+  await saveOtpChallenge(
+    normalizedEmail,
+    {
+      ...challenge,
+      otpHash,
+      attemptCount: 0,
+      resendCount: nextResendCount,
+      expiresAtMs,
+      lastSentAtMs: nowMs,
+    },
+    OTP_EXPIRY_SECONDS
+  );
 
-    return queueOtpEmailTx(tx, {
-      challengeId: updated.id,
-      version: updated.resendCount,
-      sentAtMs: updated.lastSentAt.getTime(),
-      email: normalizedEmail,
-      displayName: updated.displayName,
-      code,
-      expiresMinutes,
-    });
+  const deliveryRef = await queueOtpEmailTx(prisma, {
+    challengeId: challenge.challengeId,
+    version: nextResendCount,
+    sentAtMs: nowMs,
+    email: normalizedEmail,
+    displayName: challenge.displayName,
+    code,
+    expiresMinutes,
   });
 
   await enqueueEmailDeliveryJob(deliveryRef, 1);
@@ -357,13 +351,11 @@ export async function verifyRegisterOtp(
   input: VerifyRegisterOtpInput
 ): Promise<IssuedAuthSession> {
   const normalizedEmail = input.email.trim().toLowerCase();
-  const now = new Date();
+  const nowMs = Date.now();
 
-  const challenge = await prisma.emailOtpChallenge.findUnique({
-    where: { email: normalizedEmail },
-  });
+  const claim = await claimOtpAttempt(normalizedEmail, nowMs, OTP_MAX_ATTEMPTS);
 
-  if (!challenge) {
+  if (claim.status === "NOT_FOUND") {
     throw new AppError(
       400,
       "OTP_CHALLENGE_NOT_FOUND",
@@ -371,8 +363,7 @@ export async function verifyRegisterOtp(
     );
   }
 
-  if (challenge.expiresAt <= now) {
-    await prisma.emailOtpChallenge.deleteMany({ where: { id: challenge.id } });
+  if (claim.status === "EXPIRED") {
     throw new AppError(
       400,
       "OTP_EXPIRED",
@@ -380,18 +371,7 @@ export async function verifyRegisterOtp(
     );
   }
 
-  // Atomic increment enforces max-attempt budget under concurrent requests
-  const claimAttempt = await prisma.emailOtpChallenge.updateMany({
-    where: {
-      id: challenge.id,
-      attemptCount: { lt: OTP_MAX_ATTEMPTS },
-      expiresAt: { gt: now },
-    },
-    data: { attemptCount: { increment: 1 } },
-  });
-
-  if (claimAttempt.count === 0) {
-    await prisma.emailOtpChallenge.deleteMany({ where: { id: challenge.id } });
+  if (claim.status === "MAX_ATTEMPTS") {
     throw new AppError(
       429,
       "OTP_MAX_ATTEMPTS",
@@ -399,11 +379,10 @@ export async function verifyRegisterOtp(
     );
   }
 
-  const isMatch = verifyOtpHash(normalizedEmail, input.code, challenge.otpHash);
+  const isMatch = verifyOtpHash(normalizedEmail, input.code, claim.otpHash);
   if (!isMatch) {
-    const attemptsUsed = challenge.attemptCount + 1;
-    if (attemptsUsed >= OTP_MAX_ATTEMPTS) {
-      await prisma.emailOtpChallenge.deleteMany({ where: { id: challenge.id } });
+    if (claim.attemptCount >= OTP_MAX_ATTEMPTS) {
+      await deleteOtpChallenge(normalizedEmail);
       throw new AppError(
         429,
         "OTP_MAX_ATTEMPTS",
@@ -411,7 +390,7 @@ export async function verifyRegisterOtp(
       );
     }
 
-    const attemptsRemaining = OTP_MAX_ATTEMPTS - attemptsUsed;
+    const attemptsRemaining = OTP_MAX_ATTEMPTS - claim.attemptCount;
     throw new AppError(
       400,
       "INVALID_OTP",
@@ -420,19 +399,17 @@ export async function verifyRegisterOtp(
     );
   }
 
+  const consumed = await consumeOtpChallenge(normalizedEmail, claim.challengeId);
+  if (!consumed) {
+    throw new AppError(409, "OTP_ALREADY_USED", "Verification code has already been used");
+  }
+
   const handle = await generateUniqueHandle(
-    challenge.displayName || normalizedEmail.split("@")[0] || "dev"
+    claim.displayName || normalizedEmail.split("@")[0] || "dev"
   );
   const initialRole: UserRole = isAllowlistedAdminEmail(normalizedEmail) ? "ADMIN" : "CANDIDATE";
 
   const { created, deliveryRef } = await prisma.$transaction(async (tx) => {
-    const consumed = await tx.emailOtpChallenge.deleteMany({
-      where: { id: challenge.id },
-    });
-    if (consumed.count !== 1) {
-      throw new AppError(409, "OTP_ALREADY_USED", "Verification code has already been used");
-    }
-
     const existingUser = await tx.user.findUnique({
       where: { email: normalizedEmail },
       select: { id: true },
@@ -445,11 +422,11 @@ export async function verifyRegisterOtp(
       data: {
         email: normalizedEmail,
         emailVerifiedAt: new Date(),
-        passwordHash: challenge.passwordHash,
+        passwordHash: claim.passwordHash,
         role: initialRole,
         profile: {
           create: {
-            displayName: challenge.displayName,
+            displayName: claim.displayName,
             handle,
           },
         },
@@ -464,7 +441,7 @@ export async function verifyRegisterOtp(
     const deliveryRef = await queueWelcomeEmailTx(tx, {
       userId: created.id,
       email: created.email,
-      displayName: created.profile?.displayName ?? challenge.displayName,
+      displayName: created.profile?.displayName ?? claim.displayName,
       handle: created.profile?.handle ?? handle,
     });
 
@@ -810,7 +787,7 @@ export async function exchangeGoogleCode(
   }
 
   // Clear any uncompleted bot/pending OTP challenge for a verified Google address
-  await prisma.emailOtpChallenge.deleteMany({ where: { email: normalizedEmail } });
+  await deleteOtpChallenge(normalizedEmail).catch(() => {});
 
   return issueNewTokenFamily(user);
 }

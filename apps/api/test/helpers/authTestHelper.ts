@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../../src/lib/prisma.js";
 import { notificationQueue } from "../../src/lib/queues.js";
+import { redis } from "../../src/lib/redis.js";
+import { otpChallengeKey } from "../../src/modules/auth/otpStore.js";
 
 export interface TestAuthUserPayload {
   accessToken: string;
@@ -53,6 +55,9 @@ export async function cleanupEmailArtifacts(emails: string[]): Promise<void> {
       .getJob(row.idempotencyKey.replace(/:/g, "_"))
       .then((j) => j?.remove())
       .catch(() => {});
+  }
+  if (normalized.length > 0) {
+    await redis.del(...normalized.map((e) => otpChallengeKey(e))).catch(() => {});
   }
   await prisma.emailDelivery.deleteMany({ where: { recipientEmail: { in: normalized } } });
   await prisma.emailOtpChallenge.deleteMany({ where: { email: { in: normalized } } });

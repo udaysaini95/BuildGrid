@@ -4,6 +4,7 @@ import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { notificationQueue } from "../src/lib/queues.js";
 import { redis } from "../src/lib/redis.js";
+import { otpChallengeKey } from "../src/modules/auth/otpStore.js";
 import {
   cleanupEmailArtifacts,
   registerVerifiedTestUser,
@@ -108,11 +109,11 @@ test("Auth lifecycle & OTP bot protection: disposable check, 202 pending, cooldo
   assert.equal(cooldownRes.statusCode, 429);
   assert.equal(cooldownRes.json().error.code, "OTP_COOLDOWN");
 
-  // Backdate lastSentAt > 60s and resend rotates code cleanly
-  await prisma.emailOtpChallenge.update({
-    where: { email },
-    data: { lastSentAt: new Date(Date.now() - 65_000) },
-  });
+  // Verify Redis stores challenge with TTL and backdate lastSentAtMs > 60s
+  const otpKey = otpChallengeKey(email);
+  const ttlSec = await redis.ttl(otpKey);
+  assert.ok(ttlSec > 0 && ttlSec <= 600, `Expected Redis TTL 1..600s, got ${ttlSec}`);
+  await redis.hset(otpKey, "lastSentAtMs", String(Date.now() - 65_000));
 
   const resendRes = await app.inject({
     method: "POST",
@@ -123,7 +124,7 @@ test("Auth lifecycle & OTP bot protection: disposable check, 202 pending, cooldo
   const rotatedOtp = capturedOtps.get(email);
   assert.match(rotatedOtp ?? "", /^\d{6}$/);
 
-  // 1c. Brute-force guard: 5 wrong attempts invalidate challenge
+  // 1c. Brute-force guard: 5 wrong attempts delete Redis challenge immediately
   const badCode = rotatedOtp === "000000" ? "999999" : "000000";
   for (let i = 1; i <= 4; i++) {
     const wrongRes = await app.inject({
@@ -142,7 +143,7 @@ test("Auth lifecycle & OTP bot protection: disposable check, 202 pending, cooldo
   });
   assert.equal(fifthWrongRes.statusCode, 429);
   assert.equal(fifthWrongRes.json().error.code, "OTP_MAX_ATTEMPTS");
-  assert.equal(await prisma.emailOtpChallenge.findUnique({ where: { email } }), null);
+  assert.equal(await redis.exists(otpKey), 0);
 
   // 1d. Expired challenge rejected cleanly
   const reStart = await app.inject({
@@ -156,10 +157,7 @@ test("Auth lifecycle & OTP bot protection: disposable check, 202 pending, cooldo
   });
   assert.equal(reStart.statusCode, 202);
   const expiredOtp = capturedOtps.get(email)!;
-  await prisma.emailOtpChallenge.update({
-    where: { email },
-    data: { expiresAt: new Date(Date.now() - 1000) },
-  });
+  await redis.hset(otpKey, "expiresAtMs", String(Date.now() - 1000));
   const expiredRes = await app.inject({
     method: "POST",
     url: "/api/auth/register/verify-otp",
@@ -167,6 +165,7 @@ test("Auth lifecycle & OTP bot protection: disposable check, 202 pending, cooldo
   });
   assert.equal(expiredRes.statusCode, 400);
   assert.equal(expiredRes.json().error.code, "OTP_EXPIRED");
+  assert.equal(await redis.exists(otpKey), 0);
 
   // 1e. Fresh OTP verification creates verified User, issues tokens + cookie, blocks replay
   const finalStart = await app.inject({
