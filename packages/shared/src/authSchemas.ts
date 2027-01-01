@@ -77,7 +77,7 @@ export const UpdateProfileSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .regex(/^[a-z0-9_-]{3,32}$/, "Handle must be 3-32 chars (a-z, 0-9, _, -)")
+    .regex(/^[a-z0-9_-]{3,32}$/, "Username must be 3-32 chars (a-z, 0-9, _, -)")
     .optional(),
   bio: z.string().trim().max(400).nullable().optional(),
   githubUrl: z

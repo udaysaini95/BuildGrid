@@ -98,7 +98,7 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === "P2002"
       ) {
-        throw new AppError(409, "HANDLE_TAKEN", "That profile handle is already taken");
+        throw new AppError(409, "HANDLE_TAKEN", "That username is already taken");
       }
       throw err;
     }

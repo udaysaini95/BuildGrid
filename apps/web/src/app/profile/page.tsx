@@ -177,7 +177,7 @@ export default function ProfilePage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300" htmlFor="handle">
-                Handle
+                Username
               </label>
               <input
                 id="handle"
@@ -185,7 +185,8 @@ export default function ProfilePage() {
                 required
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
-                className="w-full rounded-lg border border-[#18221D] bg-[#07090B] px-3 py-2 font-mono text-sm text-emerald-300 outline-none focus:border-emerald-500"
+                placeholder="uday-saini"
+                className="w-full rounded-lg border border-[#18221D] bg-[#07090B] px-3 py-2 font-mono text-sm text-emerald-300 placeholder-zinc-600 outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -251,20 +252,38 @@ export default function ProfilePage() {
               {attempts.map((a) => (
                 <div
                   key={a.sessionId}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#18221D] bg-[#07090B] px-4 py-3"
+                  className="flex items-center justify-between gap-4 rounded-xl border border-[#18221D] bg-[#07090B] px-4 py-3.5"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-zinc-100">{a.title}</span>
-                      <span className="rounded bg-[#12181D] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-snug text-zinc-100">
+                      {a.title}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-500">
+                      <span className="shrink-0 whitespace-nowrap rounded bg-[#12181D] px-2 py-0.5 text-zinc-300">
                         Attempt #{a.attemptNumber}
                       </span>
+                      <span>·</span>
+                      <span className="whitespace-nowrap">
+                        {new Date(a.startedAt).toLocaleString(undefined, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </span>
+                      <span>·</span>
+                      <span
+                        className={
+                          a.status === "COMPLETED"
+                            ? "text-emerald-400"
+                            : a.status === "ACTIVE"
+                              ? "text-amber-300"
+                              : "text-rose-400"
+                        }
+                      >
+                        {a.status}
+                      </span>
                     </div>
-                    <p className="mt-0.5 font-mono text-xs text-zinc-500">
-                      {new Date(a.startedAt).toLocaleString()} · {a.status}
-                    </p>
                   </div>
-                  <div className="font-mono text-sm font-semibold text-emerald-400">
+                  <div className="shrink-0 whitespace-nowrap text-right font-mono text-sm font-semibold tabular-nums text-emerald-400">
                     {a.finalPassedCount !== null && a.finalTotalCount !== null
                       ? `${a.finalPassedCount} / ${a.finalTotalCount}`
                       : "—"}
