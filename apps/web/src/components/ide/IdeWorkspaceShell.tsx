@@ -6,7 +6,6 @@ import {
   Bot,
   CheckCircle2,
   Clock,
-  Code2,
   FilePlus2,
   Paperclip,
   Play,
@@ -18,6 +17,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BuildGridLogo } from "@/components/BuildGridLogo";
 import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
 import { MarkdownViewer } from "@/components/ide/MarkdownViewer";
 
@@ -307,13 +307,8 @@ export function IdeWorkspaceShell() {
             <span>Back</span>
           </Link>
           <span className="h-4 w-px bg-[#18221D]" />
-          <Link href="/assessments" className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <Code2 className="h-3.5 w-3.5" />
-            </span>
-            <span className="text-sm font-semibold">
-              Build<span className="text-emerald-400">Grid</span>
-            </span>
+          <Link href="/assessments" className="inline-flex items-center">
+            <BuildGridLogo size="sm" />
           </Link>
           <span className="text-xs text-zinc-500">/</span>
           <span className="text-xs font-medium text-zinc-300">

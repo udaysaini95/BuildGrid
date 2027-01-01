@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Code2,
   FilePlus2,
   Globe,
   Loader2,
@@ -28,6 +27,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BuildGridLogo } from "@/components/BuildGridLogo";
 import { FileTreeExplorer } from "@/components/ide/FileTreeExplorer";
 import { MarkdownViewer } from "@/components/ide/MarkdownViewer";
 import { useAuth } from "@/context/AuthContext";
@@ -684,9 +684,8 @@ export function SessionIdeWorkspace({ sessionId }: { sessionId: string }) {
             <span>Back</span>
           </button>
           <span className="h-4 w-px bg-[#202328]" />
-          <Link href="/assessments" className="flex shrink-0 items-center gap-2 font-semibold text-zinc-100">
-            <span className="inline-block h-2 w-2 rounded-sm bg-emerald-500" />
-            <span>BuildGrid</span>
+          <Link href="/assessments" className="inline-flex shrink-0 items-center">
+            <BuildGridLogo size="sm" />
           </Link>
           <span className="text-zinc-600">/</span>
           <span className="truncate font-medium text-zinc-300">{data.assessment.title}</span>

@@ -1,10 +1,10 @@
 "use client";
 
-import { AlertCircle, ArrowRight, Code2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { BuildGridLogo } from "@/components/BuildGridLogo";
 import { useAuth } from "@/context/AuthContext";
 import { API_URL, ApiClientError } from "@/lib/api";
 
@@ -53,10 +53,8 @@ function LoginForm() {
   return (
     <div className="mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-md items-center px-4 py-12">
       <div className="w-full rounded-2xl border border-[#18221D] bg-[#0D1114] p-7 shadow-2xl">
-        <div className="mb-6 flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-            <Code2 className="h-4 w-4" />
-          </span>
+        <div className="mb-6 flex items-center gap-3">
+          <BuildGridLogo size="lg" showText={false} />
           <div>
             <h1 className="text-lg font-semibold text-zinc-100">Welcome back</h1>
             <p className="text-xs text-zinc-400">Sign in to continue your BuildGrid assessments</p>
