@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AssessmentPreviewCard } from "@/components/AssessmentPreviewCard";
 import { useAuth } from "@/context/AuthContext";
+import { getDifficultyBadge } from "@/lib/difficulty";
 
 interface TestCaseBrief {
   id: string;
@@ -111,29 +112,30 @@ export default function AssessmentBriefPage() {
   const activeAttempt = assessment.userAttempts.find((a) => a.status === "ACTIVE");
   const attemptsUsed = assessment.userAttempts.length;
   const attemptsExhausted = !activeAttempt && attemptsUsed >= assessment.maxAttempts;
+  const diff = getDifficultyBadge(assessment.difficulty);
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <Link
         href="/assessments"
-        className="mb-5 inline-flex items-center gap-1.5 text-xs text-zinc-400 transition hover:text-zinc-200"
+        className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        Assessments
+        Back to assessments
       </Link>
 
-      <div className="overflow-hidden rounded-xl border border-[#1d2027] bg-[#0e1014] p-6">
-        <div className="grid items-center gap-6 border-b border-[#1d2027] pb-6 lg:grid-cols-12">
+      <div className="overflow-hidden rounded-xl border border-zinc-800/85 bg-[#0c0e12]">
+        <div className="grid items-center gap-6 border-b border-zinc-800/75 p-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-500">
-              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-                {assessment.difficulty}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${diff.className}`}>
+                {diff.label}
               </span>
-              <span>·</span>
-              <span>{assessment.stackTags.join(" / ")}</span>
+              <span className="text-zinc-600">·</span>
+              <span className="text-zinc-400">{assessment.stackTags.join(" · ")}</span>
             </div>
 
-            <h1 className="mt-2.5 text-2xl font-semibold tracking-tight text-zinc-100">
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-zinc-100">
               {assessment.title}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-zinc-400">{assessment.description}</p>
@@ -169,7 +171,7 @@ export default function AssessmentBriefPage() {
             </div>
           </div>
 
-          <div className="group lg:col-span-5">
+          <div className="group rounded-lg bg-[#090b0f] p-3 lg:col-span-5">
             <AssessmentPreviewCard
               slug={assessment.slug}
               title={assessment.title}
@@ -179,49 +181,55 @@ export default function AssessmentBriefPage() {
           </div>
         </div>
 
-        {error && (
-          <div className="mt-4 flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        <div className="p-6">
+          {error && (
+            <div className="mb-5 flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
-        <dl className="mt-5 grid gap-4 border-b border-[#1d2027] pb-5 font-mono text-xs sm:grid-cols-4">
-          <div>
-            <dt className="text-[11px] text-zinc-500">Time Limit</dt>
-            <dd className="mt-0.5 text-zinc-200">
-              {Math.round(assessment.durationSec / 60)} min (auto-submit)
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">Runs &amp; Attempts</dt>
-            <dd className="mt-0.5 text-zinc-200">
-              {assessment.runCooldownSec}s cooldown · {attemptsUsed}/{assessment.maxAttempts} used
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">Creatable Roots</dt>
-            <dd className="mt-0.5 text-zinc-200">{assessment.creatableRoots.join(", ")}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">AI Quota</dt>
-            <dd className="mt-0.5 text-zinc-200">{assessment.aiQuota} messages</dd>
-          </div>
-        </dl>
+          <dl className="grid gap-4 border-b border-zinc-800/75 pb-5 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-zinc-500">Time limit</dt>
+              <dd className="mt-1 font-medium text-zinc-200">
+                {Math.round(assessment.durationSec / 60)} min (auto-submit)
+              </dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">Runs &amp; attempts</dt>
+              <dd className="mt-1 font-medium text-zinc-200">
+                {assessment.runCooldownSec}s cooldown · {attemptsUsed}/{assessment.maxAttempts} used
+              </dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">Creatable roots</dt>
+              <dd className="mt-1 font-mono font-medium text-zinc-200">
+                {assessment.creatableRoots.join(", ")}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">AI tutor quota</dt>
+              <dd className="mt-1 font-medium text-zinc-200">
+                {assessment.aiQuota} messages
+              </dd>
+            </div>
+          </dl>
 
-        <div className="mt-5">
-          <h2 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-            Public Test Cases ({assessment.testCases.length})
-          </h2>
-          <div className="divide-y divide-[#1d2027] rounded-lg border border-[#1d2027] bg-[#09090b]">
-            {assessment.testCases.map((tc, idx) => (
-              <div key={tc.id} className="px-4 py-3">
-                <div className="text-xs font-medium text-zinc-200">
-                  {idx + 1}. {tc.title}
+          <div className="mt-5">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Verification Tests ({assessment.testCases.length})
+            </h2>
+            <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800/80 bg-[#09090b]">
+              {assessment.testCases.map((tc, idx) => (
+                <div key={tc.id} className="px-4 py-3">
+                  <div className="text-xs font-medium text-zinc-200">
+                    {idx + 1}. {tc.title}
+                  </div>
+                  <p className="mt-0.5 text-xs text-zinc-500">{tc.briefSummary}</p>
                 </div>
-                <p className="mt-0.5 text-xs text-zinc-500">{tc.briefSummary}</p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>

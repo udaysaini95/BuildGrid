@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ApiClientError } from "@/lib/api";
+import { getDifficultyBadge } from "@/lib/difficulty";
 
 interface AdminOverviewResponse {
   stats: {
@@ -522,10 +523,16 @@ export default function AdminConsolePage() {
                 <tbody className="divide-y divide-[#202328]">
                   {overview.assessments.map((a) => {
                     const busy = Boolean(busyId?.endsWith(`:${a.id}`));
+                    const diff = getDifficultyBadge(a.difficulty);
                     return (
                       <tr key={a.id} className="hover:bg-[#16181d]/50">
                         <td className="px-4 py-2.5">
-                          <div className="font-medium text-zinc-100">{a.title}</div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-zinc-100">{a.title}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${diff.className}`}>
+                              {diff.label}
+                            </span>
+                          </div>
                           <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
                             {a.slug} · {a.testCount} tests · {a.candidateSessionCount} attempts
                           </div>
